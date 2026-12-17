@@ -23,9 +23,33 @@ cd /d "%~dp0" || (
 
 set "APP_NAME=m3u8-downloader"
 set "CONTAINER_NAME=m3u8-downloader"
+if exist ".env" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env") do (
+    set "_k=%%~A"
+    set "_k=!_k: =!"
+    set "_v=%%B"
+    if defined _v (
+      set "_v=!_v:"=!"
+      if "!_v:~0,1!"=="'" if "!_v:~-1!"=="'" set "_v=!_v:~1,-1!"
+    )
+    if /i "!_k!"=="APP_PORT" if not defined APP_PORT set "APP_PORT=!_v!"
+    if /i "!_k!"=="APP_URL" if not defined APP_URL set "APP_URL=!_v!"
+    if /i "!_k!"=="HEALTH_URL" if not defined HEALTH_URL set "HEALTH_URL=!_v!"
+    if /i "!_k!"=="NEXT_PUBLIC_BASE_PATH" if not defined NEXT_PUBLIC_BASE_PATH set "NEXT_PUBLIC_BASE_PATH=!_v!"
+    if /i "!_k!"=="BASE_PATH" if not defined BASE_PATH set "BASE_PATH=!_v!"
+  )
+)
 if not defined APP_PORT set "APP_PORT=38478"
-if not defined APP_URL set "APP_URL=http://127.0.0.1:%APP_PORT%"
-if not defined HEALTH_URL set "HEALTH_URL=%APP_URL%/api/downloads"
+set "RESOLVED_BASE_PATH="
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$bp = $env:NEXT_PUBLIC_BASE_PATH; if (-not $bp) { $bp = $env:BASE_PATH };" ^
+  "if ($bp) { $bp = $bp.Trim(); if ($bp -eq '/') { '' } else { '/' + $bp.Trim('/') } }" ^
+  "elseif ($env:APP_URL) { try { $p = ([Uri]$env:APP_URL.Trim()).AbsolutePath.Trim('/'); if ($p) { '/' + $p } else { '' } } catch { '' } }" ^
+  "else { '' }"`) do set "RESOLVED_BASE_PATH=%%P"
+if defined APP_URL if "!APP_URL:~-1!"=="/" set "APP_URL=!APP_URL:~0,-1!"
+set "LOCAL_APP_URL=http://127.0.0.1:!APP_PORT!!RESOLVED_BASE_PATH!"
+if not defined APP_URL set "APP_URL=!LOCAL_APP_URL!"
+if not defined HEALTH_URL set "HEALTH_URL=!LOCAL_APP_URL!/api/downloads"
 if not defined COMPOSE_FILE set "COMPOSE_FILE=docker-compose.yml"
 if not defined FP_FILE set "FP_FILE=.docker-build-fingerprint"
 if not defined FORCE_BUILD set "FORCE_BUILD=0"
@@ -170,7 +194,7 @@ REM ---------------------------------------------------------------------------
 :compute_fingerprint
 for /f "usebackq delims=" %%H in (`powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "$paths = @('Dockerfile','docker-compose.yml','package.json','package-lock.json','next.config.ts','tsconfig.json','prisma.config.ts','docker-entrypoint.sh');" ^
+  "$paths = @('Dockerfile','docker-compose.yml','package.json','package-lock.json','next.config.ts','tsconfig.json','prisma.config.ts','docker-entrypoint.sh','.env');" ^
   "$files = New-Object System.Collections.Generic.List[string];" ^
   "foreach ($p in $paths) { if (Test-Path -LiteralPath $p) { [void]$files.Add((Resolve-Path -LiteralPath $p).Path) } }" ^
   "foreach ($dir in @('src','python','prisma')) {" ^
@@ -529,6 +553,9 @@ echo.
 echo ========================================
 echo  m3u8 Downloader is ready
 echo   URL:         %APP_URL%
+if /I not "%APP_URL%"=="%LOCAL_APP_URL%" (
+echo   Local:       %LOCAL_APP_URL%
+)
 echo   Batch:       %APP_URL%/batch
 echo   Extract:     %APP_URL%/extract
 echo   Container:   %CONTAINER_NAME% ^(%STATE%^)

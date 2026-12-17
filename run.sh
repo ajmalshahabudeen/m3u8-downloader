@@ -15,11 +15,68 @@ set -u
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR" || exit 1
 
+load_dotenv_defaults() {
+  [[ -f ".env" ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    fi
+    case "$key" in
+      APP_PORT|APP_URL|HEALTH_URL|NEXT_PUBLIC_BASE_PATH|BASE_PATH)
+        if [[ -z "${!key+x}" ]]; then
+          printf -v "$key" '%s' "$val"
+        fi
+        ;;
+    esac
+  done < ".env"
+}
+
+resolve_base_path() {
+  local raw="${NEXT_PUBLIC_BASE_PATH:-${BASE_PATH:-}}"
+  if [[ "$raw" == "/" ]]; then
+    printf ''
+    return
+  fi
+  if [[ -n "$raw" ]]; then
+    raw="${raw#/}"
+    raw="${raw%/}"
+    [[ -n "$raw" ]] && printf '/%s' "$raw" || printf ''
+    return
+  fi
+  local u="${APP_URL:-}"
+  if [[ "$u" =~ ^https?://[^/]+(/[^?#]*) ]]; then
+    raw="${BASH_REMATCH[1]}"
+    raw="${raw#/}"
+    raw="${raw%/}"
+    [[ -n "$raw" ]] && printf '/%s' "$raw" || printf ''
+    return
+  fi
+  printf ''
+}
+
+load_dotenv_defaults
+
 APP_NAME="m3u8-downloader"
 CONTAINER_NAME="m3u8-downloader"
 APP_PORT="${APP_PORT:-38478}"
-APP_URL="${APP_URL:-http://127.0.0.1:${APP_PORT}}"
-HEALTH_URL="${HEALTH_URL:-${APP_URL}/api/downloads}"
+RESOLVED_BASE_PATH="$(resolve_base_path)"
+APP_URL="${APP_URL:-}"
+APP_URL="${APP_URL%/}"
+LOCAL_APP_URL="http://127.0.0.1:${APP_PORT}${RESOLVED_BASE_PATH}"
+APP_URL="${APP_URL:-${LOCAL_APP_URL}}"
+HEALTH_URL="${HEALTH_URL:-${LOCAL_APP_URL}/api/downloads}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 FP_FILE="${FP_FILE:-.docker-build-fingerprint}"
 # FORCE_BUILD=1 always rebuilds even if fingerprint matches
@@ -98,7 +155,7 @@ http_ok() {
     return 1
   fi
   if command -v timeout >/dev/null 2>&1; then
-    timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/${APP_PORT} && printf 'GET /api/downloads HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&3 && head -n1 <&3 | grep -q ' 200'" 2>/dev/null && return 0
+    timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/${APP_PORT} && printf 'GET ${RESOLVED_BASE_PATH}/api/downloads HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&3 && head -n1 <&3 | grep -q ' 200'" 2>/dev/null && return 0
   fi
   return 1
 }
@@ -174,7 +231,8 @@ list_fingerprint_files() {
     next.config.ts \
     tsconfig.json \
     prisma.config.ts \
-    docker-entrypoint.sh
+    docker-entrypoint.sh \
+    .env
   do
     [[ -f "$f" ]] && printf '%s\n' "$f"
   done
@@ -437,6 +495,9 @@ print_summary() {
   printf '\n%s========================================%s\n' "$C_BOLD" "$C_RESET"
   printf '%s m3u8 Downloader is ready%s\n' "$C_BOLD" "$C_RESET"
   printf '  URL:         %s\n' "$APP_URL"
+  if [[ "$APP_URL" != "$LOCAL_APP_URL" ]]; then
+    printf '  Local:       %s\n' "$LOCAL_APP_URL"
+  fi
   printf '  Batch:       %s/batch\n' "$APP_URL"
   printf '  Extract:     %s/extract\n' "$APP_URL"
   printf '  Container:   %s (%s)\n' "$CONTAINER_NAME" "$state"

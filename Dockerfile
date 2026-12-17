@@ -79,7 +79,11 @@ FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-ENV NODE_ENV=production
+ARG APP_URL=""
+ARG NEXT_PUBLIC_BASE_PATH=""
+ENV NODE_ENV=production \
+    APP_URL=${APP_URL} \
+    NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 
 RUN mkdir -p /app/data /app/downloads \
   && npm rebuild better-sqlite3 \
@@ -89,9 +93,13 @@ RUN mkdir -p /app/data /app/downloads \
 FROM base AS runner
 WORKDIR /app
 
+ARG APP_URL=""
+ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NODE_ENV=production \
     PORT=38478 \
     HOSTNAME=0.0.0.0 \
+    APP_URL=${APP_URL} \
+    NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH} \
     PYTHON_BIN=python3 \
     PYTHON_SCRIPTS_DIR=/app/python \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

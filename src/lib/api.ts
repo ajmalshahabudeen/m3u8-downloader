@@ -1,8 +1,15 @@
 import axios from "axios";
 import type { DownloadRecord } from "@/types/download";
 
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
+
+export function withBasePath(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return BASE_PATH ? `${BASE_PATH}${normalized}` : normalized;
+}
+
 export const api = axios.create({
-  baseURL: "/api",
+  baseURL: withBasePath("/api"),
   headers: { "Content-Type": "application/json" },
 });
 
@@ -53,5 +60,5 @@ export async function retryDownload(id: string) {
 }
 
 export function fileDownloadUrl(id: string) {
-  return `/api/downloads/${id}/file`;
+  return withBasePath(`/api/downloads/${id}/file`);
 }

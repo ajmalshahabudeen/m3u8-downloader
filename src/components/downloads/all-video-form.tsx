@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "motion/react";
 import axios from "axios";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 import {
   HiOutlineGlobeAlt,
@@ -104,8 +105,8 @@ export function AllVideoForm() {
       setElapsed((prev) => prev + 1);
     }, 1000);
     try {
-      const { data } = await axios.post(
-        "/api/all-video/analyze",
+      const { data } = await api.post(
+        "/all-video/analyze",
         {
           url: values.url,
           referer: referer.trim() || undefined,
@@ -152,8 +153,8 @@ export function AllVideoForm() {
     }
     setQueuing(true);
     try {
-      const { data } = await axios.post(
-        "/api/all-video",
+      const { data } = await api.post(
+        "/all-video",
         {
           url,
           title: title.trim() || analysis?.title || "All video download",

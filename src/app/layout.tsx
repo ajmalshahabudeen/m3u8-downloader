@@ -3,6 +3,7 @@ import { Exo_2, JetBrains_Mono } from "next/font/google";
 import { Header } from "@/components/layout/header";
 import { Providers } from "@/components/providers";
 import { GridPattern } from "@/components/magic-ui/grid-pattern";
+import { withBasePath } from "@/lib/api";
 import "./globals.css";
 
 // https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,100..900;1,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap
@@ -22,6 +23,22 @@ export const metadata: Metadata = {
   title: "m3u8 Downloader",
   description:
     "Download public videos & HLS — single, batch, extract, or all-video (yt-dlp).",
+  ...(process.env.NEXT_PUBLIC_BASE_PATH
+    ? {
+        icons: {
+          icon: [
+            { url: withBasePath("/icon"), sizes: "32x32", type: "image/png" },
+          ],
+          apple: [
+            {
+              url: withBasePath("/apple-icon"),
+              sizes: "180x180",
+              type: "image/png",
+            },
+          ],
+        },
+      }
+    : {}),
 };
 
 export default function RootLayout({

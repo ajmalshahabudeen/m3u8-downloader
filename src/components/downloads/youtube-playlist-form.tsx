@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
 import axios from "axios";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 import {
   HiOutlineSearch,
@@ -130,8 +131,8 @@ export function YouTubePlaylistForm() {
     }, 1000);
 
     try {
-      const { data } = await axios.post(
-        "/api/youtube-playlist/analyze",
+      const { data } = await api.post(
+        "/youtube-playlist/analyze",
         {
           url: values.url,
           referer: referer.trim() || undefined,
@@ -210,8 +211,8 @@ export function YouTubePlaylistForm() {
     const key = item.id || item.url;
     setQueuing(true);
     try {
-      const { data } = await axios.post(
-        "/api/all-video",
+      const { data } = await api.post(
+        "/all-video",
         {
           url: item.url,
           title: item.title,
@@ -271,8 +272,8 @@ export function YouTubePlaylistForm() {
         cookies: cookies.trim() || undefined,
       };
 
-      const { data } = await axios.post(
-        "/api/youtube-playlist/batch-queue",
+      const { data } = await api.post(
+        "/youtube-playlist/batch-queue",
         batchPayload,
         { timeout: 90_000 },
       );
