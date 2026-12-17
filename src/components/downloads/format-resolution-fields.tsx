@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 import { OUTPUT_FORMATS, type ProbeResult, type StreamVariant } from "@/types/download";
 import { cn } from "@/lib/utils";
 
@@ -71,10 +71,7 @@ export function useStreamProbe(url: string) {
         } catch (e) {
           setProbe(null);
           setSelectedUrl(trimmed);
-          setError(
-            (e as { response?: { data?: { error?: string } } })?.response?.data
-              ?.error || "Could not probe resolutions",
-          );
+          setError(getApiErrorMessage(e, "Could not probe resolutions"));
         } finally {
           setLoading(false);
         }
@@ -119,9 +116,11 @@ export function ResolutionPicker({
 
   if (!variants.length) {
     return error ? (
-      <p className="text-xs text-muted-foreground">
-        {error} — download will use the URL as-is.
-      </p>
+      <div className="min-w-0 w-full max-w-full rounded-xl border border-red-500/30 bg-red-500/[0.08] px-3 py-2 text-xs text-red-800 backdrop-blur-md dark:border-red-500/35 dark:bg-red-950/35 dark:text-red-200">
+        <p className="break-words [overflow-wrap:anywhere]">
+          {error} — download will use the URL as-is.
+        </p>
+      </div>
     ) : null;
   }
 
@@ -139,7 +138,7 @@ export function ResolutionPicker({
       : (variants[0]?.url ?? "");
 
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor="resolution-picker">Resolution / quality</Label>
       <Select
         value={value}
@@ -160,7 +159,11 @@ export function ResolutionPicker({
           ))}
         </SelectContent>
       </Select>
-      {error && <p className="text-xs text-muted-foreground">{error}</p>}
+      {error && (
+        <p className="text-xs text-red-700 break-words [overflow-wrap:anywhere] dark:text-red-300">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

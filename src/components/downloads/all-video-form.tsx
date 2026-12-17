@@ -5,8 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "motion/react";
-import axios from "axios";
-import { api } from "@/lib/api";
+import { api, compactToastError, getApiErrorMessage } from "@/lib/api";
 import { toast } from "sonner";
 import {
   HiOutlineGlobeAlt,
@@ -35,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ErrorCard } from "@/components/ui/error-card";
 import { FormatSelect } from "@/components/downloads/format-resolution-fields";
 import { useDownloadStore } from "@/store/download-store";
 import type { AllVideoAnalyzeResult, OutputFormat } from "@/types/download";
@@ -78,6 +78,7 @@ export function AllVideoForm() {
   const [cookies, setCookies] = useState("");
   const [useAi, setUseAi] = useState(true);
   const [ytdlpFormat, setYtdlpFormat] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
     register,
@@ -100,6 +101,7 @@ export function AllVideoForm() {
   async function onAnalyze(values: FormValues) {
     setAnalyzing(true);
     setAnalysis(null);
+    setSubmitError(null);
     setElapsed(0);
     const timer = window.setInterval(() => {
       setElapsed((prev) => prev + 1);
@@ -122,19 +124,14 @@ export function AllVideoForm() {
         setEngine(result.engine === "extract_hls" ? "auto" : result.engine);
       }
       if (!result.ok) {
-        toast.error(result.error || "Could not analyze URL");
+        toast.error(compactToastError(result.error || "Could not analyze URL"));
       } else {
         toast.success("Analysis complete");
       }
     } catch (error) {
-      const msg = axios.isAxiosError(error)
-        ? (error.response?.data as { error?: string; detail?: string })?.detail ||
-          (error.response?.data as { error?: string })?.error ||
-          error.message
-        : error instanceof Error
-          ? error.message
-          : "Analyze failed";
-      toast.error(msg);
+      const msg = getApiErrorMessage(error, "Analyze failed");
+      setSubmitError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       window.clearInterval(timer);
       setAnalyzing(false);
@@ -142,13 +139,18 @@ export function AllVideoForm() {
   }
 
   async function onQueue() {
+    setSubmitError(null);
     const url = getValues("url")?.trim();
     if (!url) {
-      toast.error("Enter a URL first");
+      const msg = "Enter a URL first";
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (analysis && analysis.ok === false && analysis.classification?.blocked) {
-      toast.error(analysis.error || "This URL is blocked");
+      const msg = analysis.error || "This URL is blocked";
+      setSubmitError(msg);
+      toast.error(compactToastError(msg));
       return;
     }
     setQueuing(true);
@@ -173,12 +175,9 @@ export function AllVideoForm() {
       }
       toast.success("Queued on worker pool");
     } catch (error) {
-      const msg = axios.isAxiosError(error)
-        ? (error.response?.data as { error?: string })?.error || error.message
-        : error instanceof Error
-          ? error.message
-          : "Queue failed";
-      toast.error(msg);
+      const msg = getApiErrorMessage(error, "Queue failed");
+      setSubmitError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       setQueuing(false);
     }
@@ -213,7 +212,9 @@ export function AllVideoForm() {
                   {...register("url")}
                 />
                 {errors.url && (
-                  <p className="text-sm text-destructive">{errors.url.message}</p>
+                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                    {errors.url.message}
+                  </p>
                 )}
               </div>
 
@@ -279,6 +280,17 @@ export function AllVideoForm() {
                 </div>
               )}
 
+              {submitError && (
+                <ErrorCard
+                  size="sm"
+                  title="Request failed"
+                  message={submitError}
+                  onDismiss={() => setSubmitError(null)}
+                  collapsible
+                  copyable
+                />
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button type="submit" disabled={analyzing || queuing}>
                   {analyzing ? (
@@ -323,12 +335,12 @@ export function AllVideoForm() {
               </div>
               <CardDescription className="space-y-1">
                 {analysis.classification?.reason && (
-                  <span className="block text-xs">
+                  <span className="block text-xs break-words [overflow-wrap:anywhere]">
                     {analysis.classification.reason}
                   </span>
                 )}
                 {analysis.disclaimer && (
-                  <span className="flex items-start gap-1 text-xs text-amber-600 dark:text-amber-400">
+                  <span className="flex items-start gap-1 text-xs text-amber-600 break-words [overflow-wrap:anywhere] dark:text-amber-400">
                     <HiOutlineShieldExclamation className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     {analysis.disclaimer}
                   </span>
@@ -337,9 +349,21 @@ export function AllVideoForm() {
             </CardHeader>
             <CardContent className="space-y-5">
               {!analysis.ok && (
-                <p className="text-sm text-destructive">
-                  {analysis.error || "Unsupported URL"}
-                </p>
+                <ErrorCard
+                  title={
+                    analysis.classification?.blocked
+                      ? "URL blocked"
+                      : "Analysis failed"
+                  }
+                  message={analysis.error || "Unsupported URL"}
+                  details={
+                    analysis.error_code
+                      ? `Error code: ${analysis.error_code}`
+                      : undefined
+                  }
+                  collapsible
+                  copyable
+                />
               )}
 
               <div className="space-y-2">
@@ -478,9 +502,11 @@ export function AllVideoForm() {
               )}
 
               {(analysis.warnings || []).length > 0 && (
-                <ul className="list-inside list-disc text-xs text-muted-foreground">
+                <ul className="list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {analysis.warnings!.map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <li key={i} className="break-words [overflow-wrap:anywhere]">
+                      {w}
+                    </li>
                   ))}
                 </ul>
               )}

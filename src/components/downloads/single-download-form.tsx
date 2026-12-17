@@ -20,6 +20,8 @@ import {
   singleDownloadSchema,
   type SingleDownloadInput,
 } from "@/lib/validations";
+import { compactToastError, getApiErrorMessage } from "@/lib/api";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useDownloadStore } from "@/store/download-store";
 import {
   FormatSelect,
@@ -30,6 +32,7 @@ import {
 export function SingleDownloadForm() {
   const addOne = useDownloadStore((s) => s.addOne);
   const [format, setFormat] = useState("mp4");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
     register,
@@ -62,6 +65,7 @@ export function SingleDownloadForm() {
   }, [probe, selectedUrl, setValue, url]);
 
   const onSubmit = async (values: SingleDownloadInput) => {
+    setSubmitError(null);
     try {
       const downloadUrl =
         selectedUrl && probe?.isMaster ? selectedUrl : values.url;
@@ -76,8 +80,10 @@ export function SingleDownloadForm() {
       reset({ title: "", url: "", format: "mp4", resolution: null });
       setFormat("mp4");
       setSelectedUrl(null);
-    } catch {
-      toast.error("Failed to start download");
+    } catch (err) {
+      const msg = getApiErrorMessage(err, "Failed to start download");
+      setSubmitError(msg);
+      toast.error(compactToastError(msg));
     }
   };
 
@@ -110,7 +116,9 @@ export function SingleDownloadForm() {
                 {...register("title")}
               />
               {errors.title && (
-                <p className="text-sm text-destructive">{errors.title.message}</p>
+                <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                  {errors.title.message}
+                </p>
               )}
             </div>
             <div className="space-y-2">
@@ -123,33 +131,50 @@ export function SingleDownloadForm() {
                 {...register("url")}
               />
               {errors.url && (
-                <p className="text-sm text-destructive">{errors.url.message}</p>
+                <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                  {errors.url.message}
+                </p>
               )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Controller
-                control={control}
-                name="format"
-                render={({ field }) => (
-                  <FormatSelect
-                    id="format"
-                    value={field.value || format}
-                    onChange={(v) => {
-                      field.onChange(v);
-                      setFormat(v);
-                    }}
-                  />
-                )}
-              />
-              <ResolutionPicker
-                loading={loading}
-                variants={probe?.variants ?? []}
-                selectedUrl={selectedUrl}
-                onSelect={setSelectedUrl}
-                error={error}
-              />
+              <div className="min-w-0">
+                <Controller
+                  control={control}
+                  name="format"
+                  render={({ field }) => (
+                    <FormatSelect
+                      id="format"
+                      value={field.value || format}
+                      onChange={(v) => {
+                        field.onChange(v);
+                        setFormat(v);
+                      }}
+                    />
+                  )}
+                />
+              </div>
+              <div className="min-w-0">
+                <ResolutionPicker
+                  loading={loading}
+                  variants={probe?.variants ?? []}
+                  selectedUrl={selectedUrl}
+                  onSelect={setSelectedUrl}
+                  error={error}
+                />
+              </div>
             </div>
+
+            {submitError && (
+              <ErrorCard
+                size="sm"
+                title="Could not queue download"
+                message={submitError}
+                onDismiss={() => setSubmitError(null)}
+                collapsible
+                copyable
+              />
+            )}
 
             <Button type="submit" disabled={isSubmitting || loading}>
               {isSubmitting ? "Queuing…" : "Start download"}

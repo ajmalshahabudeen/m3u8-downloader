@@ -28,7 +28,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, compactToastError, getApiErrorMessage } from "@/lib/api";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useDownloadStore } from "@/store/download-store";
 import type { ExtractResult } from "@/types/extract";
 import type { ProbeResult } from "@/types/download";
@@ -85,6 +86,8 @@ export function ExtractForm() {
   const [elapsed, setElapsed] = useState(0);
   const [queuing, setQueuing] = useState(false);
   const [pageUrl, setPageUrl] = useState("");
+  const [extractError, setExtractError] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
 
   const extracting = phase === "extracting" || phase === "probing";
 
@@ -113,6 +116,8 @@ export function ExtractForm() {
     setResult(null);
     setProbe(null);
     setSelected(null);
+    setExtractError(null);
+    setQueueError(null);
     setPageUrl(values.url);
     try {
       // Server-side extract (Python + optional Playwright) — never browser fetch (CORS)
@@ -162,11 +167,9 @@ export function ExtractForm() {
         });
       }
     } catch (error) {
-      const msg =
-        (error as { response?: { data?: { error?: string } } })?.response?.data
-          ?.error ||
-        (error instanceof Error ? error.message : "Extract failed");
-      toast.error(msg, {
+      const msg = getApiErrorMessage(error, "Extract failed");
+      setExtractError(msg);
+      toast.error(compactToastError(msg), {
         description:
           "Some sites drop TLS randomly — wait for the loader, or try Extract once more.",
         duration: 8_000,
@@ -182,6 +185,7 @@ export function ExtractForm() {
       return;
     }
     const finalTitle = title.trim() || "Extracted stream";
+    setQueueError(null);
     setQueuing(true);
     try {
       const variant = probe?.variants.find((v) => v.url === selected);
@@ -195,12 +199,10 @@ export function ExtractForm() {
       });
       toast.success("Download queued", { description: finalTitle });
     } catch (error) {
-      const msg =
-        (error as { response?: { data?: { error?: string; details?: unknown } } })
-          ?.response?.data?.error ||
-        (error instanceof Error ? error.message : "Failed to queue download");
+      const msg = getApiErrorMessage(error, "Failed to queue download");
       console.error("queue download failed", error);
-      toast.error(msg);
+      setQueueError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       setQueuing(false);
     }
@@ -273,7 +275,9 @@ export function ExtractForm() {
                   </Button>
                 </div>
                 {errors.url && (
-                  <p className="text-sm text-destructive">{errors.url.message}</p>
+                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                    {errors.url.message}
+                  </p>
                 )}
               </div>
 
@@ -332,6 +336,17 @@ export function ExtractForm() {
                     </p>
                   </div>
                 </div>
+              )}
+              {extractError && (
+                <ErrorCard
+                  size="sm"
+                  title="Extraction failed"
+                  message={extractError}
+                  hint="Some sites drop TLS randomly — wait for the loader, or try Extract once more."
+                  onDismiss={() => setExtractError(null)}
+                  collapsible
+                  copyable
+                />
               )}
             </form>
           </CardContent>
@@ -414,12 +429,12 @@ export function ExtractForm() {
                                   )}
                                 </span>
                               </TableCell>
-                              <TableCell>
-                                <div className="space-y-0.5">
-                                  <div className="text-sm font-medium">
+                              <TableCell className="min-w-0 max-w-md whitespace-normal">
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="text-sm font-medium break-words [overflow-wrap:anywhere]">
                                     {c.label}
                                   </div>
-                                  <code className="block max-w-[480px] truncate font-mono text-xs text-muted-foreground">
+                                  <code className="block max-w-full sm:max-w-[480px] truncate font-mono text-xs text-muted-foreground">
                                     {c.url}
                                   </code>
                                 </div>
@@ -453,9 +468,22 @@ export function ExtractForm() {
               {result.warnings.length > 0 && (
                 <ul className="list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {result.warnings.map((w) => (
-                    <li key={w}>{w}</li>
+                    <li key={w} className="break-words [overflow-wrap:anywhere]">
+                      {w}
+                    </li>
                   ))}
                 </ul>
+              )}
+
+              {queueError && (
+                <ErrorCard
+                  size="sm"
+                  title="Failed to queue download"
+                  message={queueError}
+                  onDismiss={() => setQueueError(null)}
+                  collapsible
+                  copyable
+                />
               )}
 
               <Button

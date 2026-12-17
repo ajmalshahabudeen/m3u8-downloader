@@ -1,6 +1,51 @@
 import axios from "axios";
 import type { DownloadRecord } from "@/types/download";
 
+type ApiErrorPayload = {
+  error?: string;
+  detail?: string;
+  details?: {
+    formErrors?: string[];
+    fieldErrors?: Record<string, string[] | undefined>;
+  };
+};
+
+export function getApiErrorMessage(
+  error: unknown,
+  fallback = "Something went wrong",
+): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as ApiErrorPayload | undefined;
+    const fieldMsg = data?.details?.fieldErrors
+      ? Object.values(data.details.fieldErrors)
+          .flat()
+          .find((m): m is string => Boolean(m?.trim()))
+      : undefined;
+    const formMsg = data?.details?.formErrors?.find((m) => Boolean(m?.trim()));
+    const detail = data?.detail?.trim() || fieldMsg || formMsg;
+    const primary = data?.error?.trim();
+
+    if (primary && detail && !primary.includes(detail)) {
+      return `${primary}: ${detail}`;
+    }
+    if (detail) return detail;
+    if (primary) return primary;
+    return error.message || fallback;
+  }
+
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
+export function compactToastError(message: string, maxLength = 160): string {
+  const firstLine = message.split(/\r?\n/)[0]?.trim() || message.trim();
+  if (firstLine.length <= maxLength) return firstLine;
+  return `${firstLine.slice(0, maxLength - 1)}…`;
+}
+
 const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
 
 export function withBasePath(path: string): string {

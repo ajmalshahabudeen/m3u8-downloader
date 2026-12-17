@@ -8,6 +8,7 @@ import {
   deleteBatchDownloads,
   deleteDownload,
   fetchDownloads,
+  getApiErrorMessage,
   retryDownload,
   type CreateDownloadPayload,
 } from "@/lib/api";
@@ -40,8 +41,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
     } catch (error) {
       set({
         loading: false,
-        error:
-          error instanceof Error ? error.message : "Failed to load downloads",
+        error: getApiErrorMessage(error, "Failed to load downloads"),
       });
     }
   },

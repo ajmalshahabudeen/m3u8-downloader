@@ -38,7 +38,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast max-w-[calc(100vw-2rem)] break-words [overflow-wrap:anywhere]",
+          title: "break-words [overflow-wrap:anywhere]",
+          description: "break-words [overflow-wrap:anywhere]",
         },
       }}
       {...props}

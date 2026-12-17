@@ -5,8 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion, AnimatePresence } from "motion/react";
-import axios from "axios";
-import { api } from "@/lib/api";
+import { api, compactToastError, getApiErrorMessage } from "@/lib/api";
 import { toast } from "sonner";
 import {
   HiOutlineSearch,
@@ -46,6 +45,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ErrorCard } from "@/components/ui/error-card";
 import { FormatSelect } from "@/components/downloads/format-resolution-fields";
 import { useDownloadStore } from "@/store/download-store";
 import type { OutputFormat } from "@/types/download";
@@ -100,6 +100,8 @@ export function YouTubePlaylistForm() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [queuedItemIds, setQueuedItemIds] = useState<Set<string>>(new Set());
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
 
   const {
     register,
@@ -121,6 +123,8 @@ export function YouTubePlaylistForm() {
   async function onAnalyze(values: FormValues) {
     setAnalyzing(true);
     setPlaylistResult(null);
+    setAnalyzeError(null);
+    setQueueError(null);
     setSearchQuery("");
     setSelectedIds(new Set());
     setQueuedItemIds(new Set());
@@ -156,17 +160,15 @@ export function YouTubePlaylistForm() {
           `Found ${result.videos.length} video${result.videos.length === 1 ? "" : "s"} in playlist`,
         );
       } else {
+        const msg =
+          "No videos found in this playlist. Check that the playlist is public or provide valid cookies.txt.";
+        setAnalyzeError(msg);
         toast.error("No videos found in this playlist");
       }
     } catch (error) {
-      const msg = axios.isAxiosError(error)
-        ? (error.response?.data as { error?: string; detail?: string })?.detail ||
-          (error.response?.data as { error?: string })?.error ||
-          error.message
-        : error instanceof Error
-          ? error.message
-          : "Playlist analyze failed";
-      toast.error(msg);
+      const msg = getApiErrorMessage(error, "Playlist analyze failed");
+      setAnalyzeError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       window.clearInterval(timer);
       setAnalyzing(false);
@@ -209,6 +211,7 @@ export function YouTubePlaylistForm() {
   // Queue a single video
   async function downloadSingleVideo(item: YouTubePlaylistItem) {
     const key = item.id || item.url;
+    setQueueError(null);
     setQueuing(true);
     try {
       const { data } = await api.post(
@@ -234,12 +237,9 @@ export function YouTubePlaylistForm() {
       setQueuedItemIds((prev) => new Set([...prev, key]));
       toast.success(`Queued: "${item.title}"`);
     } catch (error) {
-      const msg = axios.isAxiosError(error)
-        ? (error.response?.data as { error?: string })?.error || error.message
-        : error instanceof Error
-          ? error.message
-          : "Queue failed";
-      toast.error(msg);
+      const msg = getApiErrorMessage(error, "Queue failed");
+      setQueueError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       setQueuing(false);
     }
@@ -258,6 +258,7 @@ export function YouTubePlaylistForm() {
       return;
     }
 
+    setQueueError(null);
     setQueuing(true);
     try {
       const batchPayload = {
@@ -296,12 +297,9 @@ export function YouTubePlaylistForm() {
         `Successfully queued ${itemsToQueue.length} video${itemsToQueue.length === 1 ? "" : "s"} — server will download one by one automatically`,
       );
     } catch (error) {
-      const msg = axios.isAxiosError(error)
-        ? (error.response?.data as { error?: string })?.error || error.message
-        : error instanceof Error
-          ? error.message
-          : "Batch queue failed";
-      toast.error(msg);
+      const msg = getApiErrorMessage(error, "Batch queue failed");
+      setQueueError(msg);
+      toast.error(compactToastError(msg));
     } finally {
       setQueuing(false);
     }
@@ -339,7 +337,9 @@ export function YouTubePlaylistForm() {
                   {...register("url")}
                 />
                 {errors.url && (
-                  <p className="text-sm text-destructive">{errors.url.message}</p>
+                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                    {errors.url.message}
+                  </p>
                 )}
               </div>
 
@@ -409,6 +409,17 @@ export function YouTubePlaylistForm() {
                 </div>
               )}
 
+              {analyzeError && (
+                <ErrorCard
+                  size="sm"
+                  title="Playlist analysis failed"
+                  message={analyzeError}
+                  onDismiss={() => setAnalyzeError(null)}
+                  collapsible
+                  copyable
+                />
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="submit"
@@ -444,8 +455,8 @@ export function YouTubePlaylistForm() {
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <HiOutlineCollection className="h-5 w-5 text-red-500" />
-                    <CardTitle className="text-xl font-bold">
+                    <HiOutlineCollection className="h-5 w-5 shrink-0 text-red-500" />
+                    <CardTitle className="text-xl font-bold break-words [overflow-wrap:anywhere]">
                       {playlistResult.title || "YouTube Playlist"}
                     </CardTitle>
                   </div>
@@ -509,6 +520,16 @@ export function YouTubePlaylistForm() {
             </CardHeader>
 
             <CardContent className="space-y-4">
+              {queueError && (
+                <ErrorCard
+                  size="sm"
+                  title="Failed to queue video"
+                  message={queueError}
+                  onDismiss={() => setQueueError(null)}
+                  collapsible
+                  copyable
+                />
+              )}
               {/* Filter bar and select toggle */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t pt-4">
                 <div className="relative flex-1 max-w-sm">
@@ -549,7 +570,7 @@ export function YouTubePlaylistForm() {
               </div>
 
               {/* Videos list */}
-              <div className="space-y-2 max-h-150 overflow-y-auto pr-1">
+              <div className="max-h-150 space-y-2 overflow-x-hidden overflow-y-auto pr-1">
                 <AnimatePresence>
                   {filteredVideos.map((video, idx) => {
                     const key = video.id || video.url;
@@ -608,7 +629,7 @@ export function YouTubePlaylistForm() {
                             href={video.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="block font-medium text-sm text-foreground hover:text-red-500 line-clamp-2 transition-colors"
+                            className="block font-medium text-sm text-foreground hover:text-red-500 line-clamp-2 break-words [overflow-wrap:anywhere] transition-colors"
                             title={video.title}
                           >
                             {video.title}

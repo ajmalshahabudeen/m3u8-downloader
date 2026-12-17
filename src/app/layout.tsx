@@ -52,7 +52,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${exo2.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="relative flex min-h-full flex-col bg-background font-sans text-foreground">
+      <body className="relative flex min-h-full flex-col overflow-x-clip bg-background font-sans text-foreground">
         <Providers>
           <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
             <GridPattern
@@ -70,7 +70,7 @@ export default function RootLayout({
             <div className="absolute inset-0 bg-gradient-to-b from-background via-background/80 to-background" />
           </div>
           <Header />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+          <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
             {children}
           </main>
           <footer className="border-t py-6 text-center font-mono text-xs text-muted-foreground">

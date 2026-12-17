@@ -33,6 +33,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { compactToastError, getApiErrorMessage } from "@/lib/api";
+import { ErrorCard } from "@/components/ui/error-card";
 import { downloadItemSchema } from "@/lib/validations";
 import { useDownloadStore } from "@/store/download-store";
 import { OUTPUT_FORMATS } from "@/types/download";
@@ -133,6 +135,7 @@ function BatchRowExtras({
 
 export function BatchDownloadForm() {
   const addMany = useDownloadStore((s) => s.addMany);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
     control,
@@ -157,6 +160,7 @@ export function BatchDownloadForm() {
   });
 
   const onSubmit = async (values: BatchFormValues) => {
+    setSubmitError(null);
     try {
       await addMany(
         values.items.map((item) => ({
@@ -173,8 +177,10 @@ export function BatchDownloadForm() {
           { title: "", url: "", format: "mp4", resolution: null },
         ],
       });
-    } catch {
-      toast.error("Failed to queue batch downloads");
+    } catch (err) {
+      const msg = getApiErrorMessage(err, "Failed to queue batch downloads");
+      setSubmitError(msg);
+      toast.error(compactToastError(msg));
     }
   };
 
@@ -211,40 +217,40 @@ export function BatchDownloadForm() {
                 <TableBody>
                   {fields.map((field, index) => (
                     <TableRow key={field.id}>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className="pt-3.5 text-muted-foreground align-top">
                         {index + 1}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[160px] whitespace-normal align-top">
                         <Input
                           placeholder="Episode 1"
                           {...register(`items.${index}.title`)}
                         />
                         {errors.items?.[index]?.title && (
-                          <p className="mt-1 text-xs text-destructive">
+                          <p className="mt-1 text-xs text-destructive break-words [overflow-wrap:anywhere]">
                             {errors.items[index]?.title?.message}
                           </p>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[200px] whitespace-normal align-top">
                         <Input
                           className="font-mono text-xs"
                           placeholder="https://…/playlist.m3u8"
                           {...register(`items.${index}.url`)}
                         />
                         {errors.items?.[index]?.url && (
-                          <p className="mt-1 text-xs text-destructive">
+                          <p className="mt-1 text-xs text-destructive break-words [overflow-wrap:anywhere]">
                             {errors.items[index]?.url?.message}
                           </p>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top">
                         <BatchRowExtras
                           index={index}
                           control={control}
                           setValue={setValue}
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top">
                         <Button
                           type="button"
                           variant="ghost"
@@ -260,6 +266,17 @@ export function BatchDownloadForm() {
                 </TableBody>
               </Table>
             </div>
+
+            {submitError && (
+              <ErrorCard
+                size="sm"
+                title="Batch queue failed"
+                message={submitError}
+                onDismiss={() => setSubmitError(null)}
+                collapsible
+                copyable
+              />
+            )}
 
             <div className="flex flex-wrap gap-2">
               <Button

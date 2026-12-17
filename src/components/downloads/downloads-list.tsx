@@ -32,7 +32,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { fileDownloadUrl } from "@/lib/api";
+import { compactToastError, fileDownloadUrl, getApiErrorMessage } from "@/lib/api";
+import { ErrorCard } from "@/components/ui/error-card";
 import { useDownloadStore } from "@/store/download-store";
 import type { DownloadRecord } from "@/types/download";
 
@@ -53,7 +54,8 @@ export function DownloadsList({
 }: {
   emptyMessage?: string;
 }) {
-  const { downloads, loading, load, remove, removeMany, retry } = useDownloadStore();
+  const { downloads, loading, error, load, remove, removeMany, retry } =
+    useDownloadStore();
 
   // Track unselected item IDs so all new/existing items default to checked (selected)
   const [unselectedIds, setUnselectedIds] = useState<Set<string>>(new Set());
@@ -72,8 +74,8 @@ export function DownloadsList({
     try {
       await remove(item.id);
       toast.success(`Removed “${item.title}”`);
-    } catch {
-      toast.error("Failed to delete download");
+    } catch (err) {
+      toast.error(compactToastError(getApiErrorMessage(err, "Failed to delete download")));
     }
   };
 
@@ -81,8 +83,8 @@ export function DownloadsList({
     try {
       await retry(item.id);
       toast.message(`Retrying “${item.title}”`);
-    } catch {
-      toast.error("Failed to retry download");
+    } catch (err) {
+      toast.error(compactToastError(getApiErrorMessage(err, "Failed to retry download")));
     }
   };
 
@@ -132,8 +134,8 @@ export function DownloadsList({
     try {
       await removeMany(selectedDownloads.map((d) => d.id));
       toast.success(`Cleared ${count} download entry/entries`);
-    } catch {
-      toast.error("Failed to clear downloads");
+    } catch (err) {
+      toast.error(compactToastError(getApiErrorMessage(err, "Failed to clear downloads")));
     } finally {
       setIsClearing(false);
     }
@@ -184,6 +186,16 @@ export function DownloadsList({
   }
 
   if (downloads.length === 0) {
+    if (error) {
+      return (
+        <ErrorCard
+          title="Could not load downloads"
+          message={error}
+          onRetry={() => void load()}
+          copyable
+        />
+      );
+    }
     return (
       <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
         {emptyMessage}
@@ -192,7 +204,17 @@ export function DownloadsList({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card/60 backdrop-blur shadow-sm">
+    <div className="space-y-3">
+      {error && (
+        <ErrorCard
+          size="sm"
+          title="Failed to refresh downloads"
+          message={error}
+          onRetry={() => void load()}
+          copyable
+        />
+      )}
+      <div className="w-full min-w-0 overflow-hidden rounded-xl border bg-card/60 backdrop-blur shadow-sm">
       {/* Top action bar for batch operations */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
         <div className="flex items-center gap-3">
@@ -291,7 +313,7 @@ export function DownloadsList({
             </TableHead>
             <TableHead>Title / file</TableHead>
             <TableHead className="hidden md:table-cell">Status</TableHead>
-            <TableHead className="w-45">Progress</TableHead>
+            <TableHead className="w-28 sm:w-45">Progress</TableHead>
             <TableHead className="hidden lg:table-cell">Format</TableHead>
             <TableHead className="hidden xl:table-cell">Size</TableHead>
             <TableHead className="text-right">Actions</TableHead>
@@ -305,16 +327,18 @@ export function DownloadsList({
                 key={item.id}
                 className={isSelected ? "bg-muted/15" : undefined}
               >
-                <TableCell className="w-10 px-4 text-center">
+                <TableCell className="w-10 px-4 pt-3.5 text-center align-top">
                   <Checkbox
                     checked={isSelected}
                     onCheckedChange={() => toggleItem(item.id)}
                     aria-label={`Select ${item.title}`}
                   />
                 </TableCell>
-                <TableCell>
-                  <div className="flex flex-col gap-1">
-                    <span className="font-medium leading-tight">{item.title}</span>
+                <TableCell className="min-w-[150px] sm:min-w-[200px] max-w-[440px] py-3 align-top whitespace-normal">
+                  <div className="flex w-full min-w-0 max-w-full sm:max-w-[440px] flex-col gap-1.5">
+                    <span className="font-medium leading-snug break-words [overflow-wrap:anywhere]">
+                      {item.title}
+                    </span>
                     <div className="flex flex-wrap gap-1">
                       {item.jobType === "all_video" && (
                         <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-600 dark:text-indigo-300">
@@ -328,7 +352,7 @@ export function DownloadsList({
                       )}
                     </div>
                     {item.fileName && (
-                      <span className="font-mono text-xs text-muted-foreground">
+                      <span className="font-mono text-xs text-muted-foreground break-all">
                         {item.fileName}
                       </span>
                     )}
@@ -336,10 +360,10 @@ export function DownloadsList({
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex max-w-70 items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground"
+                      className="inline-flex min-w-0 max-w-full sm:max-w-72 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
                     >
                       <FiExternalLink className="shrink-0" />
-                      {item.url}
+                      <span className="min-w-0 truncate">{item.url}</span>
                     </a>
                     {item.resolution && (
                       <span className="text-xs text-muted-foreground">
@@ -353,11 +377,18 @@ export function DownloadsList({
                       />
                     </div>
                     {item.error && (
-                      <p className="text-xs text-destructive">{item.error}</p>
+                      <ErrorCard
+                        size="sm"
+                        title="Download failed"
+                        message={item.error}
+                        collapsible
+                        copyable
+                        className="mt-1"
+                      />
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="hidden md:table-cell">
+                <TableCell className="hidden py-3 align-top md:table-cell">
                   <div className="space-y-1">
                     <DownloadStatusBadge
                       status={item.status}
@@ -368,21 +399,21 @@ export function DownloadsList({
                     </p>
                   </div>
                 </TableCell>
-                <TableCell>
+                <TableCell className="py-3 align-top">
                   <div className="space-y-1">
                     <Progress value={item.progress} className="h-2" />
-                    <span className="text-xs text-muted-foreground">
+                    <span className="block max-w-[170px] whitespace-normal break-words text-xs text-muted-foreground">
                       {item.stageLabel || "Working"} · {item.progress}%
                     </span>
                   </div>
                 </TableCell>
-                <TableCell className="hidden font-mono text-xs uppercase text-muted-foreground lg:table-cell">
+                <TableCell className="hidden py-3 align-top font-mono text-xs uppercase text-muted-foreground lg:table-cell">
                   {item.format || "mp4"}
                 </TableCell>
-                <TableCell className="hidden text-sm text-muted-foreground xl:table-cell">
+                <TableCell className="hidden py-3 align-top text-sm text-muted-foreground xl:table-cell">
                   {formatBytes(item.fileSize)}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="py-2.5 text-right align-top">
                   <div className="flex justify-end gap-1">
                     {item.status === "COMPLETED" && (
                       <Button variant="ghost" size="icon" asChild title="Save file to downloads">
@@ -439,6 +470,7 @@ export function DownloadsList({
           })}
         </TableBody>
       </Table>
+      </div>
     </div>
   );
 }
