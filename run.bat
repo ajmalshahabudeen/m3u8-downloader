@@ -181,9 +181,10 @@ for /f "usebackq delims=" %%H in (`powershell -NoProfile -ExecutionPolicy Bypass
   "  }" ^
   "}" ^
   "$sb = New-Object System.Text.StringBuilder;" ^
+  "$fileSha = [System.Security.Cryptography.SHA256]::Create();" ^
   "$files | Sort-Object -Unique | ForEach-Object {" ^
   "  $rel = $_.Substring((Get-Location).Path.Length).TrimStart([char[]]'\/').Replace('\','/');" ^
-  "  $hash = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash;" ^
+  "  $hash = [BitConverter]::ToString($fileSha.ComputeHash([System.IO.File]::ReadAllBytes($_))).Replace('-','');" ^
   "  [void]$sb.AppendLine(($rel + ' ' + $hash))" ^
   "};" ^
   "$bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString());" ^
@@ -202,7 +203,7 @@ if exist "%FP_FILE%" (
 exit /b 0
 
 :save_fingerprint
-> "%FP_FILE%" echo %CURRENT_FP%
+> "%FP_FILE%" echo(!CURRENT_FP!
 echo [ok] Saved build fingerprint -^> %FP_FILE%
 exit /b 0
 
@@ -484,7 +485,7 @@ if errorlevel 1 exit /b 0
 
 echo [self-heal] Detected corrupted Redis AOF log in m3u8-redis. Executing auto-repair...
 docker stop m3u8-redis >nul 2>&1
-docker run --rm --volumes-from m3u8-redis redis:7-alpine redis-check-aof --fix /data/appendonly.aof.manifest >nul 2>&1
+docker run --rm --volumes-from m3u8-redis redis:7-alpine sh -c "if [ -f /data/appendonlydir/appendonly.aof.manifest ]; then printf 'y\n' | redis-check-aof --fix /data/appendonlydir/appendonly.aof.manifest; elif [ -f /data/appendonly.aof ]; then printf 'y\n' | redis-check-aof --fix /data/appendonly.aof; fi" >nul 2>&1
 
 docker start m3u8-redis >nul 2>&1
 timeout /t 2 /nobreak >nul

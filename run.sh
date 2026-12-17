@@ -514,7 +514,7 @@ check_and_fix_redis_aof() {
 
   warn "[self-heal] Detected corrupted Redis AOF log in m3u8-redis. Executing auto-repair..."
   docker stop m3u8-redis >/dev/null 2>&1 || true
-  docker run --rm --volumes-from m3u8-redis redis:7-alpine redis-check-aof --fix /data/appendonly.aof.manifest >/dev/null 2>&1 || true
+  docker run --rm --volumes-from m3u8-redis redis:7-alpine sh -c 'if [ -f /data/appendonlydir/appendonly.aof.manifest ]; then printf "y\n" | redis-check-aof --fix /data/appendonlydir/appendonly.aof.manifest; elif [ -f /data/appendonly.aof ]; then printf "y\n" | redis-check-aof --fix /data/appendonly.aof; fi' >/dev/null 2>&1 || true
 
   docker start m3u8-redis >/dev/null 2>&1 || true
   sleep 2

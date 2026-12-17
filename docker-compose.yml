@@ -2,7 +2,27 @@ services:
   redis:
     image: redis:7-alpine
     container_name: m3u8-redis
-    command: ["redis-server", "--appendonly", "yes", "--aof-load-truncated", "yes", "--maxmemory-policy", "noeviction"]
+    stop_grace_period: 30s
+    command:
+      - sh
+      - -c
+      - |
+        if [ -f /data/appendonlydir/appendonly.aof.manifest ] && ! redis-check-aof /data/appendonlydir/appendonly.aof.manifest >/dev/null 2>&1; then
+          echo "[self-heal] Corrupted Redis multi-part AOF detected; running redis-check-aof --fix..."
+          printf 'y\n' | redis-check-aof --fix /data/appendonlydir/appendonly.aof.manifest || true
+          if ! redis-check-aof /data/appendonlydir/appendonly.aof.manifest >/dev/null 2>&1; then
+            echo "[self-heal] Multi-part AOF unrecoverable; clearing /data/appendonlydir..."
+            rm -rf /data/appendonlydir/*
+          fi
+        elif [ -f /data/appendonly.aof ] && ! redis-check-aof /data/appendonly.aof >/dev/null 2>&1; then
+          echo "[self-heal] Corrupted Redis AOF detected; running redis-check-aof --fix..."
+          printf 'y\n' | redis-check-aof --fix /data/appendonly.aof || true
+          if ! redis-check-aof /data/appendonly.aof >/dev/null 2>&1; then
+            echo "[self-heal] Legacy AOF unrecoverable; removing /data/appendonly.aof..."
+            rm -f /data/appendonly.aof
+          fi
+        fi
+        exec redis-server --appendonly yes --aof-load-truncated yes --maxmemory-policy noeviction
     volumes:
       - m3u8-redis:/data
     restart: unless-stopped

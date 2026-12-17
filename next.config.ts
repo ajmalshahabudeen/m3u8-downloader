@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  basePath: '/videodownloader',
   serverExternalPackages: [
     "@prisma/client",
     "@prisma/adapter-better-sqlite3",
