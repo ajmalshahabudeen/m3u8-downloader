@@ -248,7 +248,8 @@ def download_via_m3u8_then_convert(
     origin = headers.get("Origin") or (origin_from_url(referer) if referer else None)
 
     with tempfile.TemporaryDirectory(prefix="m3u8dl_") as tmp:
-        tmp_out = str(Path(tmp) / "raw.ts")
+        # downloadm3u8 combines the downloaded segments into an MP4.
+        tmp_out = str(Path(tmp) / "raw.mp4")
         if fmt == "mp4" and not ffmpeg_bin:
             tmp_out = output
 
@@ -344,13 +345,11 @@ def main() -> None:
 
     try:
         emit_stage("queued", "Starting")
-        if args.prefer == "downloadm3u8" and m3u8:
-            download_via_m3u8_then_convert(
-                m3u8, ffmpeg, args.url, str(out), fmt, args.timeout, referer
-            )
-        elif ffmpeg:
+        if ffmpeg and (args.prefer == "ffmpeg" or not m3u8):
+            tool = "ffmpeg"
             download_ffmpeg(ffmpeg, args.url, str(out), fmt, args.timeout, referer)
         elif m3u8:
+            tool = "downloadm3u8"
             download_via_m3u8_then_convert(
                 m3u8, ffmpeg, args.url, str(out), fmt, args.timeout, referer
             )
@@ -372,7 +371,7 @@ def main() -> None:
             json.dumps(
                 {
                     "ok": True,
-                    "tool": "ffmpeg" if ffmpeg else "downloadm3u8",
+                    "tool": tool,
                     "output": str(out),
                     "fileSize": out.stat().st_size,
                     "format": fmt,

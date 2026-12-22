@@ -11,9 +11,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
+from typing import NoReturn
 from urllib.parse import urljoin
 
+import m3u8
 import requests
 
 from stream_headers import browser_headers, explain_http_error
@@ -21,12 +22,12 @@ from stream_headers import browser_headers, explain_http_error
 TIMEOUT = 20
 
 
-def die(msg: str, code: int = 1) -> None:
+def die(msg: str, code: int = 1) -> NoReturn:
     print(json.dumps({"error": explain_http_error(msg)}))
     raise SystemExit(code)
 
 
-def fetch_text(url: str, referer: str | None = None) -> str:
+def fetch_text(url: str, referer: str | None = None) -> tuple[str, str]:
     try:
         r = requests.get(
             url,
@@ -35,64 +36,36 @@ def fetch_text(url: str, referer: str | None = None) -> str:
             allow_redirects=True,
         )
         r.raise_for_status()
-        return r.text
+        # Resolve relative playlists against the final URL after CDN redirects.
+        return r.url, r.content.decode("utf-8-sig", errors="replace")
     except requests.Timeout:
         die("Timed out probing stream (20s)")
     except requests.RequestException as e:
         die(f"Failed to fetch playlist: {e}")
-    return ""
 
 
 def parse_variants(master_url: str, text: str) -> list[dict]:
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    variants: list[dict] = []
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        if line.startswith("#EXT-X-STREAM-INF:"):
-            info = line[len("#EXT-X-STREAM-INF:") :]
-            attrs: dict[str, str] = {}
-            for part in re.findall(
-                r'([A-Z0-9-]+)=(".*?"|[^,]*)', info, flags=re.I
-            ):
-                key, val = part[0].upper(), part[1].strip().strip('"')
-                attrs[key] = val
-            j = i + 1
-            while j < len(lines) and lines[j].startswith("#"):
-                j += 1
-            if j < len(lines):
-                uri = lines[j]
-                full = urljoin(master_url, uri)
-                bw = attrs.get("BANDWIDTH") or attrs.get("AVERAGE-BANDWIDTH")
-                res = attrs.get("RESOLUTION")
-                codecs = attrs.get("CODECS")
-                try:
-                    bw_i = int(bw) if bw else None
-                except ValueError:
-                    bw_i = None
-                label_parts = []
-                if res:
-                    label_parts.append(res)
-                if bw_i:
-                    if bw_i >= 1_000_000:
-                        label_parts.append(f"{bw_i / 1_000_000:.1f} Mbps")
-                    else:
-                        label_parts.append(f"{bw_i // 1000} kbps")
-                if not label_parts:
-                    label_parts.append(f"variant {len(variants) + 1}")
-                variants.append(
-                    {
-                        "id": f"v{len(variants)}",
-                        "url": full,
-                        "bandwidth": bw_i,
-                        "resolution": res,
-                        "codecs": codecs,
-                        "label": " · ".join(label_parts),
-                    }
-                )
-                i = j
-        i += 1
-    variants.sort(key=lambda v: v.get("bandwidth") or 0, reverse=True)
+    playlist = m3u8.loads(text)
+    variants = []
+    for index, entry in enumerate(playlist.playlists):
+        info = entry.stream_info
+        bandwidth = info.bandwidth or info.average_bandwidth
+        resolution = "x".join(map(str, info.resolution)) if info.resolution else None
+        label = [resolution] if resolution else []
+        if bandwidth:
+            label.append(
+                f"{bandwidth / 1_000_000:.1f} Mbps"
+                if bandwidth >= 1_000_000 else f"{bandwidth // 1000} kbps"
+            )
+        variants.append({
+            "id": f"v{index}",
+            "url": urljoin(master_url, entry.uri),
+            "bandwidth": bandwidth,
+            "resolution": resolution,
+            "codecs": info.codecs,
+            "label": " · ".join(label) or f"variant {index + 1}",
+        })
+    variants.sort(key=lambda v: v["bandwidth"] or 0, reverse=True)
     return variants
 
 
@@ -101,11 +74,15 @@ def probe(url: str, referer: str | None = None) -> dict:
     if not re.match(r"^https?://", url, re.I):
         die("Only http(s) URLs are supported")
 
-    text = fetch_text(url, referer=referer)
+    resolved_url, text = fetch_text(url, referer=referer)
     warnings: list[str] = []
 
     if "#EXT-X-STREAM-INF" in text:
-        variants = parse_variants(url, text)
+        try:
+            variants = parse_variants(resolved_url, text)
+        except (KeyError, ValueError, IndexError, TypeError):
+            # FFmpeg may still be able to open a non-standard master playlist.
+            variants = []
         if not variants:
             warnings.append("Master playlist found but no variants parsed.")
             return {

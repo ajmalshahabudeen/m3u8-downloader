@@ -48,7 +48,7 @@ export function DownloadStatusBadge({
 }) {
   const cfg = styles[status] ?? styles.PENDING;
   return (
-    <Badge variant="outline" className={cn("font-medium", cfg.className)}>
+    <Badge variant="outline" className={cn("h-auto min-h-5 max-w-full whitespace-normal [overflow-wrap:anywhere] font-medium", cfg.className)}>
       {label || status.replace(/_/g, " ")}
     </Badge>
   );

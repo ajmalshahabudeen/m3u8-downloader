@@ -6,6 +6,7 @@ import {
   singleDownloadSchema,
 } from "@/lib/validations";
 import { serializeDownload } from "@/types/download";
+import { downloadWithAvailability } from "@/lib/download-file";
 
 import { purgeDownloadFiles, purgeAllDownloadsDirFiles } from "@/lib/file-cleanup";
 
@@ -19,7 +20,7 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    downloads: downloads.map(serializeDownload),
+    downloads: await Promise.all(downloads.map(downloadWithAvailability)),
   });
 }
 

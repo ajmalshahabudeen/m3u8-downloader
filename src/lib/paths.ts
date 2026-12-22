@@ -6,7 +6,7 @@ export function getDownloadsDir() {
   const dir =
     process.env.DOWNLOADS_DIR ??
     path.join(/* turbopackIgnore: true */ process.cwd(), "downloads");
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(/* turbopackIgnore: true */ dir, { recursive: true });
   return dir;
 }
 
@@ -17,10 +17,15 @@ export function sanitizeFileName(title: string) {
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
     .replace(/\s+/g, " ")
     .replace(/[. ]+$/g, "")
-    .replace(/^\.+/, "")
-    .slice(0, 180);
+    .replace(/^\.+/, "");
 
-  return base.length > 0 ? base : "video";
+  // Leave room for yt-dlp fragment suffixes on filesystems with 255-byte names.
+  let name = "";
+  for (const char of base) {
+    if (Buffer.byteLength(name + char) > 180) break;
+    name += char;
+  }
+  return name.trimEnd() || "video";
 }
 
 /**

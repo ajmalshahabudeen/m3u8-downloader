@@ -1,15 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import {
-  AlertOctagon,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  RotateCcw,
-  X,
-} from "lucide-react";
+import { useId, useState } from "react";
+import { Check, ChevronDown, CircleAlert, Copy, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface ErrorCardProps {
@@ -27,8 +19,28 @@ export interface ErrorCardProps {
   className?: string;
 }
 
-const COLLAPSE_CHAR_THRESHOLD = 180;
-const COLLAPSE_LINE_THRESHOLD = 3;
+function errorSummary(message: string) {
+  if (/\b403\b|forbidden/i.test(message)) {
+    return "The source denied access. Check that the link is still valid and that you have access.";
+  }
+  if (/\b404\b|not found on server/i.test(message)) {
+    return "The source could not find the video. Check the link or get a new one.";
+  }
+  if (/timed? out|timeout/i.test(message)) {
+    return "The request timed out. Check the source and try again.";
+  }
+  if (/no space left on device|ENOSPC/i.test(message)) {
+    return "Server storage is full. Free some space before trying again.";
+  }
+  if (/ffmpeg.*exited|invalid data found/i.test(message)) {
+    return "FFmpeg could not process this stream. Check the playlist or try another output format.";
+  }
+  const first = message.split(/\r?\n| \| /)[0].trim();
+  if (first.length < 160 && !/^(Traceback|STAGE |PROGRESS |Error:|\[)/i.test(first)) {
+    return first;
+  }
+  return "Open the technical details to see what the server reported.";
+}
 
 export function ErrorCard({
   title,
@@ -47,170 +59,110 @@ export function ErrorCard({
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const trimmedMessage = message?.trim();
-  if (!trimmedMessage) return null;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const detailsId = useId();
+  const text = message?.trim();
+  if (!text) return null;
 
-  const isLong =
-    collapsible &&
-    (trimmedMessage.length > COLLAPSE_CHAR_THRESHOLD ||
-      trimmedMessage.split("\n").length > COLLAPSE_LINE_THRESHOLD);
-
-  const isSm = size === "sm";
-  const isLg = size === "lg";
+  const summarize = collapsible && (text.length > 180 || /[\r\n]| \| |ffmpeg.*exited/i.test(text));
+  const summary = summarize ? errorSummary(text) : text;
+  const technical = [summary !== text && text, details].filter(Boolean).join("\n\n");
 
   const handleCopy = async () => {
     try {
-      const fullText = details
-        ? `${trimmedMessage}\n\n${details}`
-        : trimmedMessage;
-      await navigator.clipboard.writeText(fullText);
+      await navigator.clipboard.writeText([text, details].filter(Boolean).join("\n\n"));
+      setCopyFailed(false);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      /* clipboard permission unavailable */
+      setCopyFailed(true);
+      setExpanded(true);
     }
   };
 
   return (
     <div
       role="alert"
-      aria-live="polite"
       className={cn(
-        "relative w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-red-500/30 bg-red-500/[0.08] text-left text-red-950 whitespace-normal shadow-sm shadow-red-500/5 ring-1 ring-inset ring-red-500/15 backdrop-blur-md dark:border-red-500/35 dark:bg-red-950/35 dark:text-red-50 dark:ring-red-400/10",
-        isSm ? "rounded-lg px-3 py-2.5" : isLg ? "p-5 sm:p-6" : "p-3.5 sm:p-4",
+        "w-full min-w-0 rounded-xl border border-red-500/25 bg-red-50/80 text-left text-sm whitespace-normal [overflow-wrap:anywhere] dark:bg-red-950/25",
+        size === "sm" ? "p-3" : size === "lg" ? "p-5 sm:p-6" : "p-4",
+        "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200",
         className,
       )}
     >
-      <div className={cn("flex min-w-0 items-start", isSm ? "gap-2.5" : "gap-3")}>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "flex shrink-0 items-center justify-center rounded-lg border border-red-500/25 bg-red-500/15 text-red-600 dark:border-red-400/25 dark:bg-red-500/20 dark:text-red-400",
-            isSm ? "mt-0.5 h-6 w-6" : isLg ? "h-10 w-10" : "mt-0.5 h-8 w-8",
+      <div className="flex items-start gap-2.5">
+        <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
+        <div className="min-w-0 flex-1">
+          {title && (
+            <p className={cn("font-semibold text-red-800 dark:text-red-300", size === "lg" && "text-base")}>
+              {title}
+            </p>
           )}
-        >
-          <AlertOctagon
-            className={cn(isSm ? "h-3.5 w-3.5" : isLg ? "h-5 w-5" : "h-4 w-4")}
-          />
-        </span>
-
-        <div className="min-w-0 flex-1 space-y-1.5">
-          {(title || copyable || onDismiss) && (
-            <div className="flex min-w-0 items-start justify-between gap-2">
-              {title ? (
-                <p
-                  className={cn(
-                    "min-w-0 flex-1 font-semibold leading-snug text-red-800 break-words [overflow-wrap:anywhere] dark:text-red-300",
-                    isSm ? "text-xs" : isLg ? "text-base" : "text-sm",
-                  )}
-                >
-                  {title}
-                </p>
-              ) : (
-                <span className="flex-1" />
-              )}
-
-              {(copyable || onDismiss) && (
-                <div className="flex shrink-0 items-center gap-1">
-                  {copyable && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy()}
-                      title={copied ? "Copied error" : "Copy error message"}
-                      aria-label={copied ? "Copied error" : "Copy error message"}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-red-700/75 transition-colors hover:bg-red-500/15 hover:text-red-900 dark:text-red-300/75 dark:hover:bg-red-500/20 dark:hover:text-red-100"
-                    >
-                      {copied ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  )}
-                  {onDismiss && (
-                    <button
-                      type="button"
-                      onClick={onDismiss}
-                      title="Dismiss error"
-                      aria-label="Dismiss error"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-red-700/75 transition-colors hover:bg-red-500/15 hover:text-red-900 dark:text-red-300/75 dark:hover:bg-red-500/20 dark:hover:text-red-100"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div
-            className={cn(
-              "min-w-0 w-full",
-              expanded &&
-                "max-h-48 overflow-y-auto overflow-x-hidden pr-1",
-            )}
+          <p className="mt-0.5 leading-relaxed whitespace-pre-wrap text-foreground/85">{summary}</p>
+          {hint && <p className="mt-1 text-muted-foreground">{hint}</p>}
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            className="-m-1.5 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-red-500/10"
+            onClick={onDismiss}
           >
-            <p
-              className={cn(
-                "whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed text-red-800/90 dark:text-red-200/90",
-                isSm ? "text-xs" : "text-sm",
-                isLong && !expanded && "line-clamp-3",
-              )}
+            <X className="size-4" />
+          </button>
+        )}
+      </div>
+      {(technical || onRetry || copyable || actions) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:pl-6">
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-red-500/25 bg-background px-2.5 text-xs font-medium transition-colors hover:bg-red-500/10"
             >
-              {trimmedMessage}
-            </p>
-          </div>
-
-          {details && (
-            <p className="font-mono text-[11px] leading-snug text-red-700/80 break-words [overflow-wrap:anywhere] dark:text-red-300/80">
-              {details}
-            </p>
+              <RotateCcw className="size-3.5" />
+              {retryLabel}
+            </button>
           )}
-
-          {hint && (
-            <p className="text-xs leading-snug text-red-700/85 break-words [overflow-wrap:anywhere] dark:text-red-300/85">
-              {hint}
-            </p>
+          {actions}
+          {technical && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={detailsId}
+              onClick={() => setExpanded(!expanded)}
+              className="inline-flex min-h-8 items-center gap-1 text-xs font-medium hover:underline"
+            >
+              {expanded ? "Hide details" : "Show details"}
+              <ChevronDown className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-180")} />
+            </button>
           )}
-
-          {(isLong || onRetry || actions) && (
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {isLong && (
-                <button
-                  type="button"
-                  onClick={() => setExpanded((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-500/15 hover:text-red-900 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-100"
-                >
-                  {expanded ? (
-                    <>
-                      <ChevronUp className="h-3.5 w-3.5" />
-                      Show less
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="h-3.5 w-3.5" />
-                      Show full error
-                    </>
-                  )}
-                </button>
-              )}
-
-              {onRetry && (
-                <button
-                  type="button"
-                  onClick={onRetry}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-800 transition-colors hover:bg-red-500/25 dark:border-red-400/30 dark:bg-red-500/20 dark:text-red-100 dark:hover:bg-red-500/30"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  {retryLabel}
-                </button>
-              )}
-
-              {actions}
-            </div>
+          {copyable && (
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copied ? "Copied" : "Copy error"}
+            </button>
           )}
         </div>
-      </div>
+      )}
+      {copyFailed && <p className="mt-1 text-xs">Clipboard unavailable. Select the message to copy it.</p>}
+      {technical && (
+        <div
+          id={detailsId}
+          aria-hidden={!expanded}
+          className={cn("grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200", expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+        >
+          <div className="min-h-0 min-w-0 overflow-hidden">
+            <pre tabIndex={expanded ? 0 : -1} className="mt-2 max-h-48 overflow-auto rounded-lg border bg-background/80 p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {technical}
+            </pre>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

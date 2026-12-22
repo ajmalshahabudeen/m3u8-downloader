@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorCard } from "@/components/ui/error-card";
 import { api, getApiErrorMessage } from "@/lib/api";
 import { OUTPUT_FORMATS, type ProbeResult, type StreamVariant } from "@/types/download";
 import { cn } from "@/lib/utils";
@@ -45,48 +46,52 @@ export function FormatSelect({
 }
 
 export function useStreamProbe(url: string) {
-  const [loading, setLoading] = useState(false);
+  const [probedUrl, setProbedUrl] = useState("");
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
 
+  const trimmed = url.trim();
+  const valid = /^https?:\/\//i.test(trimmed);
   useEffect(() => {
-    const trimmed = url.trim();
-    if (!trimmed || !trimmed.startsWith("http")) {
-      return;
-    }
+    if (!valid) return;
+    const controller = new AbortController();
 
     // Debounce probe
     const t = setTimeout(() => {
       void (async () => {
-        setLoading(true);
-        setError(null);
         try {
           const { data } = await api.post<{ result: ProbeResult }>("/probe", {
             url: trimmed,
-          });
+          }, { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          setError(null);
           setProbe(data.result);
           const first = data.result.variants[0];
           setSelectedUrl(first?.url ?? trimmed);
         } catch (e) {
+          if (controller.signal.aborted) return;
           setProbe(null);
           setSelectedUrl(trimmed);
           setError(getApiErrorMessage(e, "Could not probe resolutions"));
         } finally {
-          setLoading(false);
+          if (!controller.signal.aborted) setProbedUrl(trimmed);
         }
       })();
     }, 500);
 
-    return () => clearTimeout(t);
-  }, [url]);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+  }, [trimmed, valid]);
 
-  const valid = url.trim().startsWith("http");
+  const ready = valid && probedUrl === trimmed;
   return {
-    loading: valid ? loading : false,
-    probe: valid ? probe : null,
-    error: valid ? error : null,
-    selectedUrl: valid ? selectedUrl : null,
+    loading: valid && !ready,
+    probe: ready ? probe : null,
+    error: ready ? error : null,
+    selectedUrl: ready ? selectedUrl : null,
     setSelectedUrl,
   };
 }
@@ -116,11 +121,14 @@ export function ResolutionPicker({
 
   if (!variants.length) {
     return error ? (
-      <div className="min-w-0 w-full max-w-full rounded-xl border border-red-500/30 bg-red-500/[0.08] px-3 py-2 text-xs text-red-800 backdrop-blur-md dark:border-red-500/35 dark:bg-red-950/35 dark:text-red-200">
-        <p className="break-words [overflow-wrap:anywhere]">
-          {error} — download will use the URL as-is.
-        </p>
-      </div>
+      <ErrorCard
+        size="sm"
+        title="Could not check resolutions"
+        message={error}
+        hint="You can still download using the original URL."
+        collapsible
+        copyable
+      />
     ) : null;
   }
 

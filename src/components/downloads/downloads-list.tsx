@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   FiDownload,
-  FiRefreshCw,
   FiTrash2,
   FiExternalLink,
 } from "react-icons/fi";
@@ -12,14 +11,6 @@ import { DownloadStatusBadge } from "@/components/downloads/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
@@ -32,7 +23,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { compactToastError, fileDownloadUrl, getApiErrorMessage } from "@/lib/api";
+import { compactToastError, saveDownload, getApiErrorMessage } from "@/lib/api";
 import { ErrorCard } from "@/components/ui/error-card";
 import { useDownloadStore } from "@/store/download-store";
 import type { DownloadRecord } from "@/types/download";
@@ -54,7 +45,7 @@ export function DownloadsList({
 }: {
   emptyMessage?: string;
 }) {
-  const { downloads, loading, error, load, remove, removeMany, retry } =
+  const { downloads, loading, error, connection, load, remove, removeMany, retry } =
     useDownloadStore();
 
   // Track unselected item IDs so all new/existing items default to checked (selected)
@@ -62,13 +53,8 @@ export function DownloadsList({
   const [isBatchSaving, setIsBatchSaving] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => {
-      void load();
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [load]);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 
   const onDelete = async (item: DownloadRecord) => {
     try {
@@ -82,6 +68,7 @@ export function DownloadsList({
   const onRetry = async (item: DownloadRecord) => {
     try {
       await retry(item.id);
+      setSaveErrors((prev) => ({ ...prev, [item.id]: "" }));
       toast.message(`Retrying “${item.title}”`);
     } catch (err) {
       toast.error(compactToastError(getApiErrorMessage(err, "Failed to retry download")));
@@ -105,7 +92,7 @@ export function DownloadsList({
   );
 
   const selectedCompletedDownloads = selectedDownloads.filter(
-    (item) => item.status === "COMPLETED"
+    (item) => item.status === "COMPLETED" && !item.fileMissing
   );
 
   const allSelected =
@@ -133,7 +120,7 @@ export function DownloadsList({
     const count = selectedDownloads.length;
     try {
       await removeMany(selectedDownloads.map((d) => d.id));
-      toast.success(`Cleared ${count} download entry/entries`);
+      toast.success(`Removed ${count} selected download${count === 1 ? '' : 's'}`);
     } catch (err) {
       toast.error(compactToastError(getApiErrorMessage(err, "Failed to clear downloads")));
     } finally {
@@ -141,336 +128,232 @@ export function DownloadsList({
     }
   };
 
-  const onAutoSaveToDownloads = async () => {
-    if (selectedCompletedDownloads.length === 0) {
-      toast.error("No completed downloads selected to save.");
-      return;
+  const onSave = async (item: DownloadRecord) => {
+    setSaving(item.id);
+    setSaveErrors((prev) => ({ ...prev, [item.id]: "" }));
+    try {
+      await saveDownload(item);
+      return true;
+    } catch (err) {
+      const message = getApiErrorMessage(err, "Could not start the file transfer.");
+      setSaveErrors((prev) => ({ ...prev, [item.id]: message }));
+      void load();
+      return false;
+    } finally {
+      setSaving(null);
     }
-
-    setIsBatchSaving(true);
-    toast.info(`Saving ${selectedCompletedDownloads.length} file(s) to Downloads...`);
-
-    let count = 0;
-    for (const item of selectedCompletedDownloads) {
-      try {
-        const link = document.createElement("a");
-        link.href = fileDownloadUrl(item.id);
-        if (item.fileName) {
-          link.download = item.fileName;
-        }
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        count++;
-
-        if (count < selectedCompletedDownloads.length) {
-          await new Promise((resolve) => setTimeout(resolve, 350));
-        }
-      } catch (err) {
-        console.error("Failed saving file:", item.title, err);
-      }
-    }
-
-    setIsBatchSaving(false);
-    toast.success(`Triggered download for ${count} file(s)!`);
   };
 
-  if (loading && downloads.length === 0) {
-    return (
-      <div className="space-y-3">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    );
-  }
-
-  if (downloads.length === 0) {
-    if (error) {
-      return (
-        <ErrorCard
-          title="Could not load downloads"
-          message={error}
-          onRetry={() => void load()}
-          copyable
-        />
-      );
+  const saveSelected = async () => {
+    setIsBatchSaving(true);
+    let failed = 0;
+    for (const [index, item] of selectedCompletedDownloads.entries()) {
+      if (index) await new Promise((resolve) => setTimeout(resolve, 350));
+      if (!(await onSave(item))) failed++;
     }
-    return (
-      <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
-        {emptyMessage}
-      </div>
-    );
+    setIsBatchSaving(false);
+    if (failed) toast.error(`Could not start ${failed} transfer${failed === 1 ? "" : "s"}. Check the queue for details.`);
+  };
+
+  const selected = selectedDownloads.length;
+  const ready = selectedCompletedDownloads.length;
+
+  if (loading && !downloads.length) {
+    return <Skeleton className="h-28 w-full" />;
   }
 
   return (
-    <div className="space-y-3">
-      {error && (
+    <div className="min-w-0 space-y-3">
+      {error ? (
         <ErrorCard
-          size="sm"
-          title="Failed to refresh downloads"
+          title="Could not refresh downloads"
           message={error}
           onRetry={() => void load()}
           copyable
         />
+      ) : connection === "reconnecting" && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+          Reconnecting to live updates…
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>
+            Refresh now
+          </Button>
+        </div>
       )}
-      <div className="w-full min-w-0 overflow-hidden rounded-xl border bg-card/60 backdrop-blur shadow-sm">
-      {/* Top action bar for batch operations */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Checkbox
-            id="select-all-downloads"
-            checked={allSelected ? true : someSelected ? "indeterminate" : false}
-            onCheckedChange={() => toggleAll()}
-            aria-label="Select all downloads"
-          />
-          <label
-            htmlFor="select-all-downloads"
-            className="cursor-pointer select-none text-xs font-medium text-muted-foreground hover:text-foreground"
-          >
-            {selectedDownloads.length} of {downloads.length} selected
-          </label>
+      {!downloads.length ? (
+        !error && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+          {emptyMessage}
         </div>
-
-        <div className="flex items-center gap-2">
-          {/* Clear List Button with Confirmation */}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isClearing || selectedDownloads.length === 0}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive transition-all"
-              >
-                <FiTrash2 className={`mr-1.5 h-4 w-4 ${isClearing ? "animate-spin" : ""}`} />
-                {isClearing ? "Clearing..." : `Clear List (${selectedDownloads.length})`}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Clear Selected Downloads?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Are you sure you want to clear {selectedDownloads.length} selected download entry/entries from your list?
-                  This will remove them from the download queue, but any files already saved to disk will not be deleted.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => void onClearDownloads()}
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                >
-                  Clear Downloads
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-
-          {/* Auto-Save to Downloads Button with Confirmation */}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="default"
-                size="sm"
-                disabled={isBatchSaving || selectedCompletedDownloads.length === 0}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs transition-all"
-              >
-                <FiDownload className={`mr-1.5 h-4 w-4 ${isBatchSaving ? "animate-bounce" : ""}`} />
-                {isBatchSaving
-                  ? "Saving..."
-                  : `Auto-Save to Downloads (${selectedCompletedDownloads.length})`}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Auto-Save to Downloads?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will trigger downloads for {selectedCompletedDownloads.length} completed file(s) to your browser&apos;s default Downloads folder.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => void onAutoSaveToDownloads()}
-                >
-                  Save Files
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </div>
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-10 px-4 text-center">
+      ) : (
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card/75 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-3 py-3 sm:px-5">
+            <div className="flex items-center gap-3 text-sm">
               <Checkbox
+                id="select-all-downloads"
                 checked={allSelected ? true : someSelected ? "indeterminate" : false}
-                onCheckedChange={() => toggleAll()}
-                aria-label="Select all"
+                onCheckedChange={toggleAll}
+                aria-label="Select all downloads"
               />
-            </TableHead>
-            <TableHead>Title / file</TableHead>
-            <TableHead className="hidden md:table-cell">Status</TableHead>
-            <TableHead className="w-28 sm:w-45">Progress</TableHead>
-            <TableHead className="hidden lg:table-cell">Format</TableHead>
-            <TableHead className="hidden xl:table-cell">Size</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {downloads.map((item) => {
-            const isSelected = !unselectedIds.has(item.id);
-            return (
-              <TableRow
-                key={item.id}
-                className={isSelected ? "bg-muted/15" : undefined}
-              >
-                <TableCell className="w-10 px-4 pt-3.5 text-center align-top">
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={() => toggleItem(item.id)}
-                    aria-label={`Select ${item.title}`}
-                  />
-                </TableCell>
-                <TableCell className="min-w-[150px] sm:min-w-[200px] max-w-[440px] py-3 align-top whitespace-normal">
-                  <div className="flex w-full min-w-0 max-w-full sm:max-w-[440px] flex-col gap-1.5">
-                    <span className="font-medium leading-snug break-words [overflow-wrap:anywhere]">
-                      {item.title}
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      {item.jobType === "all_video" && (
-                        <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-600 dark:text-indigo-300">
-                          all-video
-                        </span>
-                      )}
-                      {item.engine && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {item.engine}
-                        </span>
-                      )}
-                    </div>
-                    {item.fileName && (
-                      <span className="font-mono text-xs text-muted-foreground break-all">
-                        {item.fileName}
-                      </span>
-                    )}
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-w-0 max-w-full sm:max-w-72 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      <FiExternalLink className="shrink-0" />
-                      <span className="min-w-0 truncate">{item.url}</span>
-                    </a>
-                    {item.resolution && (
-                      <span className="text-xs text-muted-foreground">
-                        Quality: {item.resolution}
-                      </span>
-                    )}
-                    <div className="md:hidden">
-                      <DownloadStatusBadge
-                        status={item.status}
-                        label={item.stageLabel}
-                      />
-                    </div>
-                    {item.error && (
-                      <ErrorCard
-                        size="sm"
-                        title="Download failed"
-                        message={item.error}
-                        collapsible
-                        copyable
-                        className="mt-1"
-                      />
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell className="hidden py-3 align-top md:table-cell">
-                  <div className="space-y-1">
-                    <DownloadStatusBadge
-                      status={item.status}
-                      label={item.stageLabel || item.status}
+              <label htmlFor="select-all-downloads" className="cursor-pointer">
+                {selected} of {downloads.length} selected
+              </label>
+              {connection === "live" && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="size-1.5 rounded-full bg-emerald-500" /> Live
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="ghost" disabled={isClearing || !selected} className="text-destructive">
+                    <FiTrash2 /> {isClearing ? "Removing…" : "Remove"}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Remove {selected} selected download{selected === 1 ? "" : "s"}?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This deletes the selected entries and their files from server storage. Copies already saved to your device will stay there.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={onClearDownloads}>Remove downloads</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button disabled={isBatchSaving || !!saving || !ready}>
+                    <FiDownload /> {isBatchSaving ? "Starting…" : `Save selected (${ready})`}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Save {ready} file{ready === 1 ? "" : "s"} to this device?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Only completed files will be saved. Your browser may ask for permission to download multiple files.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={saveSelected}>Save to device</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          </div>
+          <ul className="divide-y">
+            {downloads.map((item) => {
+              const completed = item.status === "COMPLETED" && !item.fileMissing;
+              const failed = item.status === "FAILED" || item.fileMissing;
+              const saveError = saveErrors[item.id];
+              return (
+                <li key={item.id} className="space-y-3 px-3 py-4 sm:px-5">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 md:grid-cols-[auto_minmax(0,1fr)_12rem_9rem]">
+                    <Checkbox
+                      checked={!unselectedIds.has(item.id)}
+                      onCheckedChange={() => toggleItem(item.id)}
+                      aria-label={`Select ${item.title}`}
+                      className="mt-1 self-start"
                     />
-                    <p className="text-[11px] capitalize text-muted-foreground">
-                      {item.stage?.replace(/_/g, " ")}
-                    </p>
-                  </div>
-                </TableCell>
-                <TableCell className="py-3 align-top">
-                  <div className="space-y-1">
-                    <Progress value={item.progress} className="h-2" />
-                    <span className="block max-w-[170px] whitespace-normal break-words text-xs text-muted-foreground">
-                      {item.stageLabel || "Working"} · {item.progress}%
-                    </span>
-                  </div>
-                </TableCell>
-                <TableCell className="hidden py-3 align-top font-mono text-xs uppercase text-muted-foreground lg:table-cell">
-                  {item.format || "mp4"}
-                </TableCell>
-                <TableCell className="hidden py-3 align-top text-sm text-muted-foreground xl:table-cell">
-                  {formatBytes(item.fileSize)}
-                </TableCell>
-                <TableCell className="py-2.5 text-right align-top">
-                  <div className="flex justify-end gap-1">
-                    {item.status === "COMPLETED" && (
-                      <Button variant="ghost" size="icon" asChild title="Save file to downloads">
+                    <div className="col-span-2 min-w-0 space-y-1 md:col-span-1">
+                      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{item.title}</p>
+                      {item.fileName && item.fileName !== `${item.title}.${item.format}` && (
+                        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.fileName}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        <span className="font-medium uppercase">{item.format}</span>
+                        {item.resolution && <span>{item.resolution}</span>}
+                        {!item.fileMissing && item.fileSize != null && <span>{formatBytes(item.fileSize)}</span>}
+                        {item.engine && <span>{item.engine}</span>}
                         <a
-                          href={fileDownloadUrl(item.id)}
-                          download={item.fileName || undefined}
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={item.url}
+                          className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
                         >
-                          <FiDownload className="h-4 w-4" />
+                          Source <FiExternalLink />
                         </a>
-                      </Button>
-                    )}
-                    {item.status === "FAILED" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => void onRetry(item)}
-                        title="Retry download"
-                      >
-                        <FiRefreshCw className="h-4 w-4" />
-                      </Button>
-                    )}
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
+                      </div>
+                    </div>
+                    <div className="col-span-2 min-w-0 space-y-2 md:col-span-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <DownloadStatusBadge
+                          status={item.fileMissing ? "FAILED" : item.status}
+                          label={item.fileMissing ? "File missing" : item.stageLabel || item.status}
+                        />
+                        {!completed && !failed && <span className="text-xs tabular-nums">{item.progress}%</span>}
+                      </div>
+                      {!completed && !failed && (
+                        <Progress aria-label={`Progress for ${item.title}`} value={item.progress} className="h-1.5" />
+                      )}
+                    </div>
+                    <div className="flex items-center justify-end gap-1">
+                      {completed && (
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Delete entry"
+                          variant="outline"
+                          disabled={!!saving || isBatchSaving}
+                          onClick={() => void onSave(item)}
+                          aria-label={`Save ${item.title} to device`}
                         >
-                          <FiTrash2 className="h-4 w-4 text-destructive" />
+                          <FiDownload /> {saving === item.id ? "Checking…" : "Save"}
                         </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Remove Download?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Are you sure you want to remove &quot;{item.title}&quot; from your downloads list?
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={() => void onDelete(item)}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                          >
-                            Remove Entry
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                      )}
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label={`Remove ${item.title}`} className="text-muted-foreground hover:text-destructive">
+                            <FiTrash2 />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Remove this download?</AlertDialogTitle>
+                            <AlertDialogDescription className="[overflow-wrap:anywhere]">
+                              This deletes “{item.title}” and its files from server storage.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => void onDelete(item)}>Remove download</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
                   </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-      </div>
+                  {item.fileMissing ? (
+                    <ErrorCard
+                      size="sm"
+                      title="Server copy unavailable"
+                      message="The saved file is missing or empty. Download it again from the original source before saving it to your device."
+                      onRetry={() => void onRetry(item)}
+                      retryLabel="Download again"
+                    />
+                  ) : saveError ? (
+                    <ErrorCard
+                      size="sm"
+                      title="Could not save to this device"
+                      message={saveError}
+                      onDismiss={() => setSaveErrors((prev) => ({ ...prev, [item.id]: "" }))}
+                    />
+                  ) : (failed || item.error) && (
+                    <ErrorCard
+                      size="sm"
+                      title={failed ? "Download failed" : "Previous attempt failed"}
+                      message={item.error || "The server could not download this video. Check the source link and try again."}
+                      onRetry={failed ? () => void onRetry(item) : undefined}
+                      retryLabel="Retry download"
+                      collapsible
+                      copyable
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ Client UI components for `m3u8-downloader`, built with React, Tailwind CSS v4, M
 
 - `ui/`: Reusable design-system primitives (`alert-dialog.tsx`, `badge.tsx`, `button.tsx`, `card.tsx`, `checkbox.tsx`, `dropdown-menu.tsx`, `input.tsx`, `label.tsx`, `progress.tsx`, `select.tsx`, `separator.tsx`, `skeleton.tsx`, `sonner.tsx`, `switch.tsx`, `table.tsx`, `tabs.tsx`, `textarea.tsx`, `tooltip.tsx`) plus `error-card.tsx` (transparent, blurred red glassmorphic `ErrorCard` with strict `[overflow-wrap:anywhere]` wrapping, optional collapse/expand, copy-to-clipboard, dismiss, and retry actions so long error strings never trigger horizontal scrollbars). Created with shadcn/ui and custom component authoring.
 - `downloads/`: Feature workflows and queue table:
-  - `downloads-list.tsx`: Polled download queue table with selection checkboxes, batch clear/auto-save modals, wrapped cells, store refresh error display, and per-row collapsible `ErrorCard` failure details. Created as the shared download queue UI.
+  - `downloads-list.tsx`: Responsive live queue with selection, file availability checks, batch saves, removal dialogs and expandable error details.
   - `single-download-form.tsx`: Single `.m3u8` download form with auto-probing and inline `ErrorCard` feedback.
   - `batch-download-form.tsx`: Multi-row `.m3u8` batch table form with wrapped validation messages and inline `ErrorCard` feedback.
   - `extract-form.tsx`: Video page stream scraper form with progress feedback and inline `ErrorCard` error cards.

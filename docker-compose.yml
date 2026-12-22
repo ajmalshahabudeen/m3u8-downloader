@@ -34,7 +34,7 @@ services:
       start_period: 5s
 
   m3u8-downloader:
-    build:
+    build: &app-build
       context: .
       args:
         APP_URL: "${APP_URL:-}"
@@ -91,7 +91,7 @@ services:
       start_period: 45s
 
   worker:
-    build: .
+    build: *app-build
     container_name: m3u8-worker
     entrypoint: ["/bin/sh", "/app/python/worker-entrypoint.sh"]
     environment:

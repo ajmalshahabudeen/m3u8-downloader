@@ -29,6 +29,7 @@ export type DownloadStatus =
 
 export interface DownloadRecord {
   id: string;
+  fileMissing?: boolean;
   title: string;
   url: string;
   referer: string | null;

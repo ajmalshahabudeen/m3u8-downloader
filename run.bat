@@ -194,7 +194,7 @@ REM ---------------------------------------------------------------------------
 :compute_fingerprint
 for /f "usebackq delims=" %%H in (`powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "$paths = @('Dockerfile','docker-compose.yml','package.json','package-lock.json','next.config.ts','tsconfig.json','prisma.config.ts','docker-entrypoint.sh','.env');" ^
+  "$paths = @('Dockerfile','docker-compose.yml','package.json','package-lock.json','base-path.js','server.mjs','next.config.ts','tsconfig.json','prisma.config.ts','docker-entrypoint.sh','.env');" ^
   "$files = New-Object System.Collections.Generic.List[string];" ^
   "foreach ($p in $paths) { if (Test-Path -LiteralPath $p) { [void]$files.Add((Resolve-Path -LiteralPath $p).Path) } }" ^
   "foreach ($dir in @('src','python','prisma')) {" ^

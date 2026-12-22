@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useState } from "react";
+import { useForm, Controller, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion } from "motion/react";
 import { toast } from "sonner";
@@ -31,15 +31,12 @@ import {
 
 export function SingleDownloadForm() {
   const addOne = useDownloadStore((s) => s.addOne);
-  const [format, setFormat] = useState("mp4");
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
     reset,
-    watch,
-    setValue,
     control,
     formState: { errors, isSubmitting },
   } = useForm<SingleDownloadInput>({
@@ -47,22 +44,9 @@ export function SingleDownloadForm() {
     defaultValues: { title: "", url: "", format: "mp4", resolution: null },
   });
 
-  const url = watch("url") || "";
+  const url = useWatch({ control, name: "url" }) || "";
   const { loading, probe, error, selectedUrl, setSelectedUrl } =
     useStreamProbe(url);
-
-  useEffect(() => {
-    setValue("format", format);
-  }, [format, setValue]);
-
-  useEffect(() => {
-    if (!probe) return;
-    const v = probe.variants.find((x) => x.url === selectedUrl);
-    setValue("resolution", v?.label ?? null);
-    if (selectedUrl && selectedUrl !== url && probe.isMaster) {
-      // keep master url field as typed; download uses selected variant via resolution url override
-    }
-  }, [probe, selectedUrl, setValue, url]);
 
   const onSubmit = async (values: SingleDownloadInput) => {
     setSubmitError(null);
@@ -73,12 +57,11 @@ export function SingleDownloadForm() {
       await addOne({
         title: values.title,
         url: downloadUrl,
-        format: values.format || format,
-        resolution: variant?.label ?? values.resolution ?? null,
+        format: values.format,
+        resolution: variant?.label ?? null,
       });
       toast.success("Download queued", { description: values.title });
       reset({ title: "", url: "", format: "mp4", resolution: null });
-      setFormat("mp4");
       setSelectedUrl(null);
     } catch (err) {
       const msg = getApiErrorMessage(err, "Failed to start download");
@@ -145,11 +128,8 @@ export function SingleDownloadForm() {
                   render={({ field }) => (
                     <FormatSelect
                       id="format"
-                      value={field.value || format}
-                      onChange={(v) => {
-                        field.onChange(v);
-                        setFormat(v);
-                      }}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   )}
                 />

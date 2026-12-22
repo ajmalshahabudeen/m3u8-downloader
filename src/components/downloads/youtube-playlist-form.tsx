@@ -81,8 +81,7 @@ function formatSeconds(secs?: number | null): string {
 }
 
 export function YouTubePlaylistForm() {
-  const setDownloads = useDownloadStore((s) => s.setDownloads);
-  const downloads = useDownloadStore((s) => s.downloads);
+  const addCreated = useDownloadStore((s) => s.addCreated);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [queuing, setQueuing] = useState(false);
@@ -229,10 +228,7 @@ export function YouTubePlaylistForm() {
       );
 
       if (data.download) {
-        setDownloads([
-          data.download,
-          ...downloads.filter((d) => d.id !== data.download.id),
-        ]);
+        addCreated([data.download]);
       }
       setQueuedItemIds((prev) => new Set([...prev, key]));
       toast.success(`Queued: "${item.title}"`);
@@ -280,12 +276,7 @@ export function YouTubePlaylistForm() {
       );
 
       if (Array.isArray(data.downloads)) {
-        setDownloads([
-          ...data.downloads,
-          ...downloads.filter(
-            (d) => !data.downloads.some((newD: { id: string }) => newD.id === d.id),
-          ),
-        ]);
+        addCreated(data.downloads);
       }
 
       const newlyQueuedKeys = new Set(

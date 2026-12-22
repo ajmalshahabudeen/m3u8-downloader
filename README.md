@@ -26,7 +26,7 @@ downloadm3u8 -o output.mp4 "https://…/playlist.m3u8"
 | Layer | Tech |
 |--------|------|
 | UI | Next.js (App Router), Tailwind v4, shadcn/ui |
-| State | Zustand + axios polling |
+| State | Zustand + WebSocket queue updates, HTTP for actions and file transfers |
 | DB | Prisma 7 + SQLite (`better-sqlite3` adapter, WAL for multi-worker) |
 | Queue | **Redis 7** + **Celery 5** (prefork pool, late ack, time limits) |
 | All-video | **yt-dlp** + smart router (`classify_media.py`) |
@@ -85,6 +85,14 @@ Open [http://localhost:38478](http://localhost:38478) (or `http://localhost:3847
 
 Production listens on **port `38478`** (host + container) so it won’t collide with common Next/dev ports like `3000` / `8080`. Override with `PORT` and the compose `ports:` mapping if needed.
 
+## Live updates and saving files
+
+Use the provided `dev` and `start` scripts to run Next.js with its WebSocket upgrade handler. A reverse proxy needs to forward WebSocket upgrades to `<basePath>/api/live-downloads` on the same port as the app. The browser reconnects automatically and offers manual refresh if the connection drops.
+
+While clients are connected, the server checks SQLite's change counter every 300 ms and shares the latest 100 downloads across tabs when the queue changes. Both Celery and inline jobs use the same database.
+
+**Save** checks the file with a HEAD request and starts a native browser download. The server supports UTF-8 filenames and single byte ranges. **Remove** deletes the server copy as well as the entry.
+
 ## Subpath & Tailscale Serve Setup
 
 Next.js mounts all pages, `/_next/static` chunks, icons, and `/api/*` routes at the subpath parsed from `APP_URL` (or explicitly set via `NEXT_PUBLIC_BASE_PATH`) at **build time** — nothing is hardcoded in `next.config.ts`.
@@ -120,19 +128,22 @@ Persistent volumes:
 
 ### Prerequisites
 
-- Node.js 20+
-- ffmpeg on `PATH` (and optionally `pip install m3u8downloader`)
+- Node.js 22, Python 3.11+ and FFmpeg on `PATH`
 
 ### Setup
 
 ```bash
 bun install
+python -m pip install -r python/requirements.txt
+python -m playwright install chromium
 cp .env.example .env
 bun run db:push
 bun run dev
 ```
 
 App: [http://localhost:3000](http://localhost:3000) (plus `<basePath>` if configured in `.env`).
+
+Run `node --test scripts/test-downloads.mjs` after building to check browser transfers and live updates using temporary storage. Run `python scripts/test-media.py` to test the HLS parser and all three download engines against a generated clip on localhost.
 
 ### Scripts
 

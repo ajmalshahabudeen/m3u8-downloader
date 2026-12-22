@@ -105,5 +105,30 @@ export async function retryDownload(id: string) {
 }
 
 export function fileDownloadUrl(id: string) {
-  return withBasePath(`/api/downloads/${id}/file`);
+  return withBasePath(`/api/downloads/${encodeURIComponent(id)}/file`);
+}
+
+/** Check availability without buffering a large response in the page. */
+export async function saveDownload(item: DownloadRecord) {
+  const url = fileDownloadUrl(item.id);
+  let check: Response;
+  try {
+    check = await fetch(url, { method: "HEAD", cache: "no-store", redirect: "error" });
+  } catch {
+    throw new Error("Could not reach the download server. Check your connection and try again.");
+  }
+  if (check.status === 410 || check.status === 404) {
+    throw new Error("This file is no longer in server storage. Queue the video again to create a new copy.");
+  }
+  if (check.status === 409) throw new Error("The file is still being prepared. Try again shortly.");
+  if (!check.ok || !check.headers.get("content-disposition")?.startsWith("attachment")) {
+    throw new Error(`The server could not send the file (HTTP ${check.status}). Try again or check server storage.`);
+  }
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = item.fileName ?? "";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }

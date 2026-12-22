@@ -63,8 +63,7 @@ const ENGINES = [
 ] as const;
 
 export function AllVideoForm() {
-  const setDownloads = useDownloadStore((s) => s.setDownloads);
-  const downloads = useDownloadStore((s) => s.downloads);
+  const addCreated = useDownloadStore((s) => s.addCreated);
   const [analyzing, setAnalyzing] = useState(false);
   const [queuing, setQueuing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -171,7 +170,7 @@ export function AllVideoForm() {
         { timeout: 60_000 },
       );
       if (data.download) {
-        setDownloads([data.download, ...downloads.filter((d) => d.id !== data.download.id)]);
+        addCreated([data.download]);
       }
       toast.success("Queued on worker pool");
     } catch (error) {

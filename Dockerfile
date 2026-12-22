@@ -51,13 +51,12 @@ COPY python/requirements.txt /tmp/requirements.txt
 RUN mkdir -p /ms-playwright \
   && pip3 install --break-system-packages --no-cache-dir --upgrade \
       -r /tmp/requirements.txt \
-  && ln -sf /usr/local/bin/downloadm3u8 /usr/bin/downloadm3u8 2>/dev/null || true \
-  && ln -sf /usr/local/bin/yt-dlp /usr/bin/yt-dlp 2>/dev/null || true \
-  && python3 -m playwright install chromium \
-  && python3 -m playwright install-deps chromium || true \
+  && python3 -m pip check \
+  && downloadm3u8 --version \
+  && python3 -m playwright install --with-deps chromium \
   && chmod -R a+rx /ms-playwright \
   && rm -f /tmp/requirements.txt \
-  && python3 -c "import yt_dlp, yt_dlp_ejs, curl_cffi, importlib.metadata as m; print('yt-dlp', yt_dlp.version.__version__, 'ejs', m.version('yt-dlp-ejs'), 'curl_cffi', m.version('curl-cffi'))" \
+  && python3 -c "import yt_dlp, yt_dlp_ejs, curl_cffi, m3u8, importlib.metadata as m; print({p: m.version(p) for p in ('yt-dlp','yt-dlp-ejs','curl-cffi','m3u8','m3u8downloader','playwright')})" \
   && python3 -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True, args=['--no-sandbox','--disable-dev-shm-usage']); b.close(); p.stop(); print('playwright-chromium-ok')"
 
 ENV NEXT_TELEMETRY_DISABLED=1 \
@@ -111,6 +110,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/package-lock.json ./package-lock.json
 COPY --from=builder /app/next.config.ts ./next.config.ts
+COPY --from=builder /app/base-path.js /app/server.mjs ./
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/src/generated ./src/generated

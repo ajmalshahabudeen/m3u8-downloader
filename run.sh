@@ -228,6 +228,8 @@ list_fingerprint_files() {
     docker-compose.yml \
     package.json \
     package-lock.json \
+    base-path.js \
+    server.mjs \
     next.config.ts \
     tsconfig.json \
     prisma.config.ts \

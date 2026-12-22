@@ -29,7 +29,8 @@ def sanitize_file_name(title: str) -> str:
     base = re.sub(r"\s+", " ", base)
     base = re.sub(r"[. ]+$", "", base)
     base = re.sub(r"^\.+", "", base)
-    base = base[:180]
+    # Match the inline worker and leave room for yt-dlp fragment suffixes.
+    base = base.encode("utf-8")[:180].decode("utf-8", errors="ignore").rstrip()
     return base if base else "video"
 
 

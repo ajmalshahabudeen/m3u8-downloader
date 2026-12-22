@@ -138,15 +138,34 @@ def ytdlp_available() -> bool:
 
         return True
     except ImportError:
-        return shutil.which("yt-dlp") is not None or shutil.which("yt_dlp") is not None
+        return False
+
+
+def ytdlp_options(url: str, cookie_path: str | None, referer: str | None) -> dict[str, Any]:
+    # Use Node and the version of yt-dlp-ejs installed by yt-dlp[default].
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "noprogress": True,
+        "js_runtimes": {"node": {}},
+        "http_headers": browser_headers(url, referer=referer),
+        "socket_timeout": 30,
+    }
+    cookies = ensure_cookie_header(cookie_path)
+    if cookies:
+        opts["cookiefile"] = cookies
+    return opts
 
 
 def _progress_hook_factory():
-    last = [0]
+    last = 0
+    previous_status = None
 
     def hook(d: dict) -> None:
+        nonlocal last, previous_status
         status = d.get("status")
         if status == "downloading":
+            if previous_status != status:
+                emit_stage("downloading", "Downloading media")
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             done = d.get("downloaded_bytes") or 0
             if total:
@@ -157,16 +176,14 @@ def _progress_hook_factory():
                 try:
                     pct = int(float(pstr.replace("%", "").strip()) * 0.9)
                 except ValueError:
-                    pct = last[0]
-            if pct > last[0]:
-                last[0] = pct
+                    pct = last
+            if pct > last:
+                last = pct
                 emit_progress(max(1, min(90, pct)))
-            emit_stage("downloading", "Downloading media")
         elif status == "finished":
             emit_stage("finalizing", "Processing downloaded file")
-            emit_progress(max(last[0], 92))
-        elif status == "error":
-            emit_stage("failed", "Download error")
+            emit_progress(92)
+        previous_status = status
 
     return hook
 
@@ -175,20 +192,12 @@ def run_ytdlp_analyze(url: str, cookie_path: str | None, referer: str | None) ->
     import yt_dlp
 
     opts: dict[str, Any] = {
-        "quiet": True,
+        **ytdlp_options(url, cookie_path, referer),
         "no_warnings": True,
         "skip_download": True,
         "noplaylist": True,
         "extract_flat": False,
-        "socket_timeout": 30,
     }
-    cookie_path = ensure_cookie_header(cookie_path)
-    if cookie_path and Path(cookie_path).is_file():
-        opts["cookiefile"] = cookie_path
-    opts["js_runtimes"] = {"node": {}}
-    opts["remote_components"] = ["ejs:github"]
-    headers = browser_headers(url, referer=referer)
-    opts["http_headers"] = headers
 
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -260,20 +269,13 @@ def run_ytdlp_playlist_analyze(url: str, cookie_path: str | None, referer: str |
     import yt_dlp
 
     opts: dict[str, Any] = {
-        "quiet": True,
+        **ytdlp_options(url, cookie_path, referer),
         "no_warnings": True,
         "skip_download": True,
         "extract_flat": "in_playlist",
         "socket_timeout": 45,
         "ignoreerrors": True,
     }
-    cookie_path = ensure_cookie_header(cookie_path)
-    if cookie_path and Path(cookie_path).is_file():
-        opts["cookiefile"] = cookie_path
-    opts["js_runtimes"] = {"node": {}}
-    opts["remote_components"] = ["ejs:github"]
-    headers = browser_headers(url, referer=referer)
-    opts["http_headers"] = headers
 
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -350,17 +352,16 @@ def run_ytdlp_download(
     out.parent.mkdir(parents=True, exist_ok=True)
     # yt-dlp outtmpl without extension — we want final name; use temp template then rename
     tmp_dir = out.parent
-    tmpl = str(tmp_dir / (out.stem + ".%(ext)s"))
+    tmpl = str(out.with_suffix("")).replace("%", "%%") + ".%(ext)s"
 
     opts: dict[str, Any] = {
+        **ytdlp_options(url, cookie_path, referer),
         "outtmpl": tmpl,
         "format": ytdlp_format,
         "merge_output_format": merge_format if merge_format in ("mp4", "mkv", "webm") else "mp4",
         "noplaylist": not playlist,
-        "quiet": True,
         "no_warnings": False,
         "progress_hooks": [_progress_hook_factory()],
-        "socket_timeout": 30,
         "retries": 5,
         "fragment_retries": 5,
         "concurrent_fragment_downloads": 4,
@@ -379,13 +380,6 @@ def run_ytdlp_download(
             }
         ]
         opts.pop("merge_output_format", None)
-
-    cookie_path = ensure_cookie_header(cookie_path)
-    if cookie_path and Path(cookie_path).is_file():
-        opts["cookiefile"] = cookie_path
-    opts["js_runtimes"] = {"node": {}}
-    opts["remote_components"] = ["ejs:github"]
-    opts["http_headers"] = browser_headers(url, referer=referer)
 
     emit_stage("probing", "Extracting media info (yt-dlp)")
     emit_progress(2)
@@ -452,8 +446,9 @@ def run_ytdlp_download(
             final.unlink()
         shutil.move(str(produced), str(final))
 
-    emit_stage("completed", "Completed")
-    emit_progress(100)
+    # Only the worker should publish completion, together with the final path.
+    emit_stage("finalizing", "Finalizing file")
+    emit_progress(99)
     return {
         "ok": True,
         "tool": "ytdlp",
@@ -489,8 +484,8 @@ def run_direct_download(url: str, output_path: str, referer: str | None, timeout
                 emit_progress(min(95, int(downloaded * 95 / total)))
     if not out.exists() or out.stat().st_size <= 0:
         raise RuntimeError("Direct download produced empty file")
-    emit_progress(100)
-    emit_stage("completed", "Completed")
+    emit_stage("finalizing", "Finalizing file")
+    emit_progress(99)
     return {
         "ok": True,
         "tool": "direct",

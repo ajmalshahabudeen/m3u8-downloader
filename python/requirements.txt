@@ -1,8 +1,13 @@
-celery[redis]>=5.7.0
-redis>=8.2.1
-requests>=2.34.2
-beautifulsoup4>=4.15.0
-lxml>=6.2.1
-playwright>=1.66.0
-yt-dlp[default,curl-cffi]>=2026.12.12
-m3u8downloader>=0.11.3
+# Python 3.11+ (shared by the web and worker images)
+celery[redis]==5.7.0
+redis==8.2.1
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.2.1
+playwright==1.66.1
+
+# yt-dlp's default extra selects its matching yt-dlp-ejs release.
+yt-dlp[default,curl-cffi]==2026.12.12
+curl-cffi==0.17.1
+m3u8==6.0.0
+m3u8downloader==0.11.3

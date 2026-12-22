@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enqueueDownloads } from "@/lib/download-worker";
 import { serializeDownload } from "@/types/download";
+import { downloadWithAvailability, isFileMissing } from "@/lib/download-file";
 
 import { purgeDownloadFiles } from "@/lib/file-cleanup";
 
@@ -16,7 +17,7 @@ export async function GET(_request: Request, { params }: Params) {
   if (!download) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  return NextResponse.json({ download: serializeDownload(download) });
+  return NextResponse.json({ download: await downloadWithAvailability(download) });
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
@@ -42,15 +43,15 @@ export async function PATCH(request: Request, { params }: Params) {
   const body = await request.json().catch(() => ({}));
 
   if (body?.action === "retry") {
-    if (download.status !== "FAILED") {
+    if (download.status !== "FAILED" && !(await isFileMissing(download))) {
       return NextResponse.json(
-        { error: "Only failed downloads can be retried" },
+        { error: "Only failed downloads or missing files can be retried." },
         { status: 400 },
       );
     }
 
-    const updated = await prisma.download.update({
-      where: { id },
+    const result = await prisma.download.updateMany({
+      where: { id, status: download.status, filePath: download.filePath },
       data: {
         status: "PENDING",
         stage: "queued",
@@ -63,6 +64,10 @@ export async function PATCH(request: Request, { params }: Params) {
       },
     });
 
+    if (!result.count) {
+      return NextResponse.json({ error: "The queue has already changed." }, { status: 409 });
+    }
+    const updated = await prisma.download.findUniqueOrThrow({ where: { id } });
     enqueueDownloads();
     return NextResponse.json({ download: serializeDownload(updated) });
   }

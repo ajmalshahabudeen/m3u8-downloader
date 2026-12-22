@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getDownloadsDir, sanitizeFileName } from "@/lib/paths";
+import { getDownloadsDir } from "@/lib/paths";
 
 export type DownloadFileRef = {
   id?: string;
@@ -10,69 +10,15 @@ export type DownloadFileRef = {
   cookiePath?: string | null;
 };
 
-/**
- * Robustly purges physical files associated with a download record from disk.
- * Cleans up primary output files, cookie files, auxiliary extension files (.part, .ytdl, .aria2, .temp, etc.),
- * and any stream fragment files in the downloads directory.
- */
+// Titles are not unique. A prefix search can delete another job's completed
+// file, including numbered copies and files with the same title in other formats.
 export function purgeDownloadFiles(download: DownloadFileRef): void {
-  const dir = getDownloadsDir();
-
-  // 1. Delete explicit filePath if provided
-  if (download.filePath) {
-    deleteFileWithAuxiliary(download.filePath);
-  }
-
-  // 2. Delete explicit cookiePath if provided
-  if (download.cookiePath && fs.existsSync(download.cookiePath)) {
+  if (download.filePath) deleteFileWithAuxiliary(download.filePath);
+  if (download.cookiePath) {
     try {
       fs.unlinkSync(download.cookiePath);
     } catch {
-      /* ignore */
-    }
-  }
-
-  // 3. Collect base file names to search for in downloads directory
-  const baseNames = new Set<string>();
-
-  if (download.fileName) {
-    const nameWithoutExt = path.parse(download.fileName).name;
-    if (nameWithoutExt) baseNames.add(nameWithoutExt);
-    baseNames.add(download.fileName);
-  }
-
-  if (download.filePath) {
-    const parsed = path.parse(download.filePath);
-    if (parsed.name) baseNames.add(parsed.name);
-  }
-
-  if (download.title) {
-    const sanitized = sanitizeFileName(download.title);
-    if (sanitized) baseNames.add(sanitized);
-  }
-
-  // 4. Scan downloads directory for any matching files or temporary fragments
-  if (fs.existsSync(dir)) {
-    try {
-      const files = fs.readdirSync(dir);
-      for (const file of files) {
-        for (const base of baseNames) {
-          if (!base || base.length < 2) continue;
-
-          // Match exact file, base name with extensions, numbered copies "Base (1).ext", or temp prefixes "Base.part"
-          if (
-            file === base ||
-            file.startsWith(base + ".") ||
-            file.startsWith(base + " (") ||
-            file.startsWith(base + "_")
-          ) {
-            const targetPath = path.join(dir, file);
-            deleteFileWithAuxiliary(targetPath);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn("Failed scanning downloads directory during cleanup:", err);
+      // The worker may have already removed the cookie file.
     }
   }
 }
@@ -106,17 +52,12 @@ export function purgeAllDownloadsDirFiles(): void {
 }
 
 /**
- * Safely delete a file and any auxiliary extension variations (.part, .ytdl, .aria2, .temp, .m3u8, .ts, etc.).
+ * Remove the recorded output and temporary files that use its exact path.
  */
 function deleteFileWithAuxiliary(filePath: string): void {
   try {
     if (fs.existsSync(filePath)) {
-      const stat = fs.statSync(filePath);
-      if (stat.isDirectory()) {
-        fs.rmSync(filePath, { recursive: true, force: true });
-      } else {
-        fs.unlinkSync(filePath);
-      }
+      fs.unlinkSync(filePath);
     }
   } catch (e) {
     console.warn("Failed unlinking file:", filePath, e);
@@ -130,11 +71,6 @@ function deleteFileWithAuxiliary(filePath: string): void {
     ".temp",
     ".tmp",
     ".unconfirmed",
-    ".m3u8",
-    ".ts",
-    ".f137.mp4",
-    ".f140.m4a",
-    ".f251.webm",
   ];
 
   for (const ext of extensionsToClean) {
