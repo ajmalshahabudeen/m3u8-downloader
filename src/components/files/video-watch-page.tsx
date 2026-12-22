@@ -288,11 +288,10 @@ export function VideoWatchPage({ initialId }: { initialId?: string }) {
 
   if (isLoadingInitial) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-36 rounded-lg" />
+      <div className="-mt-8 flex flex-col gap-4 sm:-mt-6 lg:-mt-5">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
-            <Skeleton className="aspect-video w-full rounded-xl" />
+            <Skeleton className="-mx-4 aspect-video rounded-none sm:mx-0 sm:rounded-xl" />
             <Skeleton className="h-7 w-3/4 rounded-md" />
             <Skeleton className="h-12 w-full rounded-xl" />
           </div>
@@ -456,27 +455,7 @@ export function VideoWatchPage({ initialId }: { initialId?: string }) {
       }}
       default="none"
     >
-      <div className="space-y-4 sm:space-y-5">
-        {/* Top bar: desktop theater toggle (Back & Prev/Next count hidden above player) */}
-        <div className="hidden items-center justify-end lg:flex">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant={theaterMode ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => setTheaterMode((prev) => !prev)}
-                className="h-8 gap-1.5 rounded-full"
-                aria-pressed={theaterMode}
-              >
-                <RectangleHorizontal className="size-3.5" />
-                <span className="text-xs">{theaterMode ? "Default" : "Theater"}</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Toggle theater view (T)</TooltipContent>
-          </Tooltip>
-        </div>
-
+      <div className="-mt-8 flex flex-col gap-3 sm:-mt-6 lg:-mt-5 lg:gap-4">
         {/* YouTube-style Watch Grid (2-col on lg+ desktop, single stack on mobile & Theater mode) */}
         <div
           className={cn(
@@ -678,6 +657,24 @@ export function VideoWatchPage({ initialId }: { initialId?: string }) {
                         <ExternalLink className="size-3.5" /> Source
                       </a>
                     </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant={theaterMode ? "default" : "secondary"}
+                          size="icon-sm"
+                          onClick={() => setTheaterMode((prev) => !prev)}
+                          aria-label={theaterMode ? "Exit theater mode" : "Theater mode"}
+                          aria-pressed={theaterMode}
+                          className="hidden shrink-0 rounded-full lg:inline-flex"
+                        >
+                          <RectangleHorizontal className="size-3.5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {theaterMode ? "Default view (T)" : "Theater view (T)"}
+                      </TooltipContent>
+                    </Tooltip>
                     <Button
                       type="button"
                       variant="secondary"
