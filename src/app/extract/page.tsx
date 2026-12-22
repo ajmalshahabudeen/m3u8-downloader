@@ -24,9 +24,11 @@ export default async function ExtractPage({
 
       <ExtractForm initialUrl={initialUrl} />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Recent downloads</h2>
-        <DownloadsList emptyMessage="Extract a stream above to start downloading." />
+      <section>
+        <DownloadsList
+          title="Recent downloads"
+          emptyMessage="Extract a stream above to start downloading."
+        />
       </section>
     </div>
   );

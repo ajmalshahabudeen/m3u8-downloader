@@ -199,9 +199,9 @@ export function AllVideoForm({
               <Badge variant="secondary">yt-dlp · HLS · direct</Badge>
             </div>
             <CardDescription>
-              Paste any <strong>public</strong> page or media URL (YouTube, X/Twitter,
-              Vimeo, direct MP4, m3u8, …). DRM services (Netflix, Crunchyroll, …) are
-              blocked on purpose.
+              Paste any <strong>public</strong> page or media URL (YouTube,
+              X/Twitter, Vimeo, direct MP4, m3u8, …). DRM services (Netflix,
+              Crunchyroll, …) are blocked on purpose.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -215,7 +215,7 @@ export function AllVideoForm({
                   {...register("url")}
                 />
                 {errors.url && (
-                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                  <p className="text-sm text-destructive break-words wrap-anywhere">
                     {errors.url.message}
                   </p>
                 )}
@@ -249,13 +249,16 @@ export function AllVideoForm({
                     </Label>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Uses CLASSIFY_AI_URL/KEY if configured; otherwise rules only.
+                    Uses CLASSIFY_AI_URL/KEY if configured; otherwise rules
+                    only.
                   </p>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="av-cookies">cookies.txt (optional, Netscape format)</Label>
+                <Label htmlFor="av-cookies">
+                  cookies.txt (optional, Netscape format)
+                </Label>
                 <Textarea
                   id="av-cookies"
                   value={cookies}
@@ -265,8 +268,8 @@ export function AllVideoForm({
                   disabled={analyzing || queuing}
                 />
                 <p className="text-xs text-muted-foreground">
-                  For age-gates / login walls — use <em>your</em> browser export only.
-                  Stored under data/cookies for this job.
+                  For age-gates / login walls — use <em>your</em> browser export
+                  only. Stored under data/cookies for this job.
                 </p>
               </div>
 
@@ -279,7 +282,10 @@ export function AllVideoForm({
                       {elapsed}s
                     </span>
                   </div>
-                  <Progress value={Math.min(95, 8 + elapsed * 3)} className="h-1.5" />
+                  <Progress
+                    value={Math.min(95, 8 + elapsed * 3)}
+                    className="h-1.5"
+                  />
                 </div>
               )}
 
@@ -312,7 +318,10 @@ export function AllVideoForm({
       </motion.div>
 
       {analysis && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
           <Card className="border-border/60 bg-card/70 backdrop-blur">
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -332,18 +341,19 @@ export function AllVideoForm({
                 )}
                 {analysis.classification?.confidence != null && (
                   <Badge variant="outline" className="font-mono text-xs">
-                    conf {(analysis.classification.confidence * 100).toFixed(0)}%
+                    conf {(analysis.classification.confidence * 100).toFixed(0)}
+                    %
                   </Badge>
                 )}
               </div>
               <CardDescription className="space-y-1">
                 {analysis.classification?.reason && (
-                  <span className="block text-xs break-words [overflow-wrap:anywhere]">
+                  <span className="block text-xs break-words wrap-anywhere">
                     {analysis.classification.reason}
                   </span>
                 )}
                 {analysis.disclaimer && (
-                  <span className="flex items-start gap-1 text-xs text-amber-600 break-words [overflow-wrap:anywhere] dark:text-amber-400">
+                  <span className="flex items-start gap-1 text-xs text-amber-600 break-words wrap-anywhere dark:text-amber-400">
                     <HiOutlineShieldExclamation className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     {analysis.disclaimer}
                   </span>
@@ -446,7 +456,9 @@ export function AllVideoForm({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="av-ytdlp">Custom yt-dlp format (optional)</Label>
+                <Label htmlFor="av-ytdlp">
+                  Custom yt-dlp format (optional)
+                </Label>
                 <Input
                   id="av-ytdlp"
                   value={ytdlpFormat}
@@ -477,7 +489,9 @@ export function AllVideoForm({
                               setQuality(String(f.height));
                             }
                             setYtdlpFormat(f.id || "");
-                            toast.info(`Selected format: ${f.id} (${f.height ? `${f.height}p` : f.ext || "format"})`);
+                            toast.info(
+                              `Selected format: ${f.id} (${f.height ? `${f.height}p` : f.ext || "format"})`,
+                            );
                           }}
                           className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-left font-mono transition-colors hover:border-primary ${
                             isSelected
@@ -487,15 +501,22 @@ export function AllVideoForm({
                         >
                           <span className="font-bold">{f.id}</span>
                           {f.height ? (
-                            <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                            <Badge
+                              variant="outline"
+                              className="h-4 px-1 text-[10px]"
+                            >
                               {f.height}p
                             </Badge>
                           ) : null}
                           {f.ext ? (
-                            <span className="uppercase text-[10px] opacity-75">{f.ext}</span>
+                            <span className="uppercase text-[10px] opacity-75">
+                              {f.ext}
+                            </span>
                           ) : null}
                           {f.note ? (
-                            <span className="text-[10px] text-muted-foreground">({f.note})</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              ({f.note})
+                            </span>
                           ) : null}
                         </button>
                       );
@@ -507,7 +528,7 @@ export function AllVideoForm({
               {(analysis.warnings || []).length > 0 && (
                 <ul className="list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {analysis.warnings!.map((w, i) => (
-                    <li key={i} className="break-words [overflow-wrap:anywhere]">
+                    <li key={i} className="break-words wrap-anywhere">
                       {w}
                     </li>
                   ))}
@@ -517,7 +538,9 @@ export function AllVideoForm({
               <Button
                 type="button"
                 onClick={() => void onQueue()}
-                disabled={queuing || analyzing || analysis.classification?.blocked}
+                disabled={
+                  queuing || analyzing || analysis.classification?.blocked
+                }
               >
                 {queuing ? (
                   <>

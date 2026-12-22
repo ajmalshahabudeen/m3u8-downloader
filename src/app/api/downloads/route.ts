@@ -13,10 +13,15 @@ import { purgeDownloadFiles, purgeAllDownloadsDirFiles } from "@/lib/file-cleanu
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const fetchAll =
+    searchParams.get("all") === "1" ||
+    searchParams.get("limit") === "all";
+
   const downloads = await prisma.download.findMany({
     orderBy: { createdAt: "desc" },
-    take: 100,
+    ...(fetchAll ? {} : { take: 100 }),
   });
 
   return NextResponse.json({

@@ -82,6 +82,12 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: withBasePath("/pwa-icon/192"), sizes: "192x192" }],
       },
       {
+        name: "Files",
+        short_name: "Files",
+        url: withBasePath("/files"),
+        icons: [{ src: withBasePath("/pwa-icon/192"), sizes: "192x192" }],
+      },
+      {
         name: "Settings",
         short_name: "Settings",
         url: withBasePath("/settings"),

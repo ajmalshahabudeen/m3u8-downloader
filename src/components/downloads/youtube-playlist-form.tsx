@@ -154,9 +154,7 @@ export function YouTubePlaylistForm({
       if (result.videos && result.videos.length > 0) {
         // Select all by default
         const allIds = new Set(
-          result.videos
-            .map((v) => v.id || v.url)
-            .filter(Boolean) as string[],
+          result.videos.map((v) => v.id || v.url).filter(Boolean) as string[],
         );
         setSelectedIds(allIds);
         toast.success(
@@ -310,15 +308,21 @@ export function YouTubePlaylistForm({
                 <ListVideo className="h-5 w-5 text-red-500" />
                 YouTube Playlist Downloader
               </CardTitle>
-              <Badge variant="destructive" className="bg-red-600 text-white hover:bg-red-700">
+              <Badge
+                variant="destructive"
+                className="bg-red-600 text-white hover:bg-red-700"
+              >
                 YouTube
               </Badge>
-              <Badge variant="secondary">Flat Extract · Auto Sequential Queue</Badge>
+              <Badge variant="secondary">
+                Flat Extract · Auto Sequential Queue
+              </Badge>
             </div>
             <CardDescription>
-              Paste any YouTube <strong>playlist</strong> link (or channel videos list).
-              All video names will be extracted automatically so you can download individual
-              videos or auto-download the full playlist sequentially.
+              Paste any YouTube <strong>playlist</strong> link (or channel
+              videos list). All video names will be extracted automatically so
+              you can download individual videos or auto-download the full
+              playlist sequentially.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -332,7 +336,7 @@ export function YouTubePlaylistForm({
                   {...register("url")}
                 />
                 {errors.url && (
-                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                  <p className="text-sm text-destructive break-words wrap-anywhere">
                     {errors.url.message}
                   </p>
                 )}
@@ -400,7 +404,10 @@ export function YouTubePlaylistForm({
                       {elapsed}s
                     </span>
                   </div>
-                  <Progress value={Math.min(95, 10 + elapsed * 5)} className="h-1.5" />
+                  <Progress
+                    value={Math.min(95, 10 + elapsed * 5)}
+                    className="h-1.5"
+                  />
                 </div>
               )}
 
@@ -451,7 +458,7 @@ export function YouTubePlaylistForm({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <HiOutlineCollection className="h-5 w-5 shrink-0 text-red-500" />
-                    <CardTitle className="text-xl font-bold break-words [overflow-wrap:anywhere]">
+                    <CardTitle className="text-xl font-bold break-words wrap-anywhere">
                       {playlistResult.title || "YouTube Playlist"}
                     </CardTitle>
                   </div>
@@ -464,14 +471,19 @@ export function YouTubePlaylistForm({
                     )}
                     <span className="flex items-center gap-1 font-semibold text-foreground">
                       <ListVideo className="h-3.5 w-3.5" />
-                      {playlistResult.playlistCount || filteredVideos.length} videos found
+                      {playlistResult.playlistCount ||
+                        filteredVideos.length}{" "}
+                      videos found
                     </span>
                   </CardDescription>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1.5">
-                    <Label htmlFor="yt-results-quality" className="text-xs text-muted-foreground">
+                    <Label
+                      htmlFor="yt-results-quality"
+                      className="text-xs text-muted-foreground"
+                    >
                       Quality:
                     </Label>
                     <Select
@@ -479,12 +491,19 @@ export function YouTubePlaylistForm({
                       onValueChange={setQuality}
                       disabled={queuing}
                     >
-                      <SelectTrigger id="yt-results-quality" className="h-9 w-37.5 text-xs">
+                      <SelectTrigger
+                        id="yt-results-quality"
+                        className="h-9 w-37.5 text-xs"
+                      >
                         <SelectValue placeholder="Quality" />
                       </SelectTrigger>
                       <SelectContent>
                         {QUALITIES.map((q) => (
-                          <SelectItem key={q.value} value={q.value} className="text-xs">
+                          <SelectItem
+                            key={q.value}
+                            value={q.value}
+                            className="text-xs"
+                          >
                             {q.label}
                           </SelectItem>
                         ))}
@@ -506,7 +525,10 @@ export function YouTubePlaylistForm({
                     ) : (
                       <>
                         <ArrowDownToLine className="mr-2 h-4 w-4" />
-                        Download {selectedIds.size} Selected ({QUALITIES.find((q) => q.value === quality)?.label || quality})
+                        Download {selectedIds.size} Selected (
+                        {QUALITIES.find((q) => q.value === quality)?.label ||
+                          quality}
+                        )
                       </>
                     )}
                   </Button>
@@ -545,7 +567,8 @@ export function YouTubePlaylistForm({
                     onClick={toggleSelectAll}
                     className="h-8 gap-1.5 text-xs"
                   >
-                    {selectedIds.size === filteredVideos.length && filteredVideos.length > 0 ? (
+                    {selectedIds.size === filteredVideos.length &&
+                    filteredVideos.length > 0 ? (
                       <>
                         <CheckSquare className="h-3.5 w-3.5 text-red-500" />
                         Deselect All ({filteredVideos.length})
@@ -559,7 +582,8 @@ export function YouTubePlaylistForm({
                   </Button>
 
                   <span className="text-muted-foreground">
-                    Selected: <strong>{selectedIds.size}</strong> / {filteredVideos.length}
+                    Selected: <strong>{selectedIds.size}</strong> /{" "}
+                    {filteredVideos.length}
                   </span>
                 </div>
               </div>
@@ -624,7 +648,7 @@ export function YouTubePlaylistForm({
                             href={video.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="block font-medium text-sm text-foreground hover:text-red-500 line-clamp-2 break-words [overflow-wrap:anywhere] transition-colors"
+                            className="block font-medium text-sm text-foreground hover:text-red-500 line-clamp-2 break-words wrap-anywhere transition-colors"
                             title={video.title}
                           >
                             {video.title}

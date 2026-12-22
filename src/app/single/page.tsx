@@ -24,9 +24,11 @@ export default async function SingleDownloadPage({
 
       <SingleDownloadForm initialUrl={initialUrl} />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Recent downloads</h2>
-        <DownloadsList emptyMessage="Queue your first m3u8 link above." />
+      <section>
+        <DownloadsList
+          title="Recent downloads"
+          emptyMessage="Queue your first m3u8 link above."
+        />
       </section>
     </div>
   );

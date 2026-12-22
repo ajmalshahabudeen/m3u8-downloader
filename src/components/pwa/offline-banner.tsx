@@ -92,7 +92,7 @@ export function OfflineBanner() {
                 </span>
               )}
             </div>
-            <p className="text-sm leading-relaxed opacity-90 [overflow-wrap:anywhere]">
+            <p className="text-sm leading-relaxed opacity-90 wrap-anywhere">
               {isNetworkOffline
                 ? "Your device appears to be offline. Reconnect to Wi-Fi or mobile data to queue new downloads and receive live progress updates."
                 : lastError ||

@@ -91,7 +91,7 @@ export function OfflineView() {
                     ? "Network unavailable"
                     : "Server unavailable"}
               </CardTitle>
-              <CardDescription className="[overflow-wrap:anywhere]">
+              <CardDescription className="wrap-anywhere">
                 {isRecovered
                   ? "Your device is online and the m3u8 Downloader server is responding normally."
                   : isNetworkOffline
@@ -157,9 +157,18 @@ export function OfflineView() {
           <div className="rounded-lg border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
             <p className="font-medium text-foreground">What you can check</p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4">
-              <li>Confirm Wi-Fi, Ethernet, mobile data, or Tailscale VPN is active.</li>
-              <li>Verify the <code className="font-mono">m3u8-downloader</code> server or Docker container is running.</li>
-              <li>If using a reverse proxy or subpath URL, confirm it forwards requests to port 38478.</li>
+              <li>
+                Confirm Wi-Fi, Ethernet, mobile data, or Tailscale VPN is
+                active.
+              </li>
+              <li>
+                Verify the <code className="font-mono">m3u8-downloader</code>{" "}
+                server or Docker container is running.
+              </li>
+              <li>
+                If using a reverse proxy or subpath URL, confirm it forwards
+                requests to port 38478.
+              </li>
             </ul>
             <p className="mt-2 font-mono text-[11px] opacity-80">
               Last checked: {checkedLabel}

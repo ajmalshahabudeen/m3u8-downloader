@@ -17,9 +17,11 @@ export default function BatchPage() {
 
       <BatchDownloadForm />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Download queue</h2>
-        <DownloadsList emptyMessage="Add rows above and start a batch." />
+      <section>
+        <DownloadsList
+          title="Download queue"
+          emptyMessage="Add rows above and start a batch."
+        />
       </section>
     </div>
   );

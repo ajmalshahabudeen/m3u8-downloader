@@ -77,6 +77,11 @@ export async function fetchDownloads() {
   return data.downloads;
 }
 
+export async function fetchAllDownloads() {
+  const { data } = await api.get<{ downloads: DownloadRecord[] }>("/downloads?all=1");
+  return data.downloads;
+}
+
 export async function createDownload(payload: CreateDownloadPayload) {
   const { data } = await api.post<{ download: DownloadRecord }>(
     "/downloads",
@@ -109,8 +114,20 @@ export async function retryDownload(id: string) {
   return data.download;
 }
 
+export async function renameDownload(id: string, title: string) {
+  const { data } = await api.patch<{ download: DownloadRecord }>(
+    `/downloads/${id}`,
+    { action: "rename", title },
+  );
+  return data.download;
+}
+
 export function fileDownloadUrl(id: string) {
   return withBasePath(`/api/downloads/${encodeURIComponent(id)}/file`);
+}
+
+export function fileStreamUrl(id: string) {
+  return withBasePath(`/api/downloads/${encodeURIComponent(id)}/file?inline=1`);
 }
 
 /** Check availability without buffering a large response in the page. */

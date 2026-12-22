@@ -11,14 +11,15 @@ type Params = { params: Promise<{ id: string }> };
 
 // HTTP headers must be byte strings. Keep the original UTF-8 name in filename*
 // and supply an ASCII fallback for clients that only understand filename.
-function attachment(name: string) {
+function contentDisposition(name: string, inline: boolean) {
   const clean = name.replace(/[\x00-\x1f\x7f"\\/]/g, "_");
   const fallback = clean.replace(/[^\x20-\x7e]|%/gu, "_");
   const encoded = encodeURIComponent(clean).replace(
     /['()*]/g,
     (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase(),
   );
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  const type = inline ? "inline" : "attachment";
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
 function byteRange(header: string | null, size: number) {
@@ -33,6 +34,7 @@ function byteRange(header: string | null, size: number) {
 async function serveFile(request: Request, { params }: Params) {
   const { id } = await params;
   const head = request.method === "HEAD";
+  const inline = new URL(request.url).searchParams.get("inline") === "1";
   const fail = (status: number, error: string) =>
     head ? new Response(null, { status }) : Response.json({ error }, { status });
 
@@ -65,7 +67,7 @@ async function serveFile(request: Request, { params }: Params) {
     const headers = new Headers({
       "Content-Type": meta.mime,
       "Content-Length": String(range ? range.end - range.start + 1 : size),
-      "Content-Disposition": attachment(name),
+      "Content-Disposition": contentDisposition(name, inline),
       "Accept-Ranges": "bytes",
       "Cache-Control": "private, no-store, no-transform",
     });

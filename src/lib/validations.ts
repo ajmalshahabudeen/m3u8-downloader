@@ -45,6 +45,16 @@ export const probeSchema = z.object({
   referer: z.string().trim().url().optional().nullable().or(z.literal("")),
 });
 
+export const renameDownloadSchema = z.object({
+  action: z.literal("rename"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title is required")
+    .max(200, "Title must be 200 characters or less"),
+});
+
 export type DownloadItemInput = z.infer<typeof downloadItemSchema>;
 export type SingleDownloadInput = z.infer<typeof singleDownloadSchema>;
 export type BatchDownloadInput = z.infer<typeof batchDownloadSchema>;
+export type RenameDownloadInput = z.infer<typeof renameDownloadSchema>;

@@ -24,9 +24,11 @@ export default async function YouTubePlaylistPage({
 
       <YouTubePlaylistForm initialUrl={initialUrl} />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Download Queue & History</h2>
-        <DownloadsList emptyMessage="Analyze a YouTube playlist link above to start downloading." />
+      <section>
+        <DownloadsList
+          title="Download Queue & History"
+          emptyMessage="Analyze a YouTube playlist link above to start downloading."
+        />
       </section>
     </div>
   );

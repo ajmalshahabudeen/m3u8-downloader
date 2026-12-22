@@ -58,8 +58,7 @@ function BatchRowExtras({
   setValue: ReturnType<typeof useForm<BatchFormValues>>["setValue"];
 }) {
   const url = useWatch({ control, name: `items.${index}.url` }) || "";
-  const format =
-    useWatch({ control, name: `items.${index}.format` }) || "mp4";
+  const format = useWatch({ control, name: `items.${index}.format` }) || "mp4";
   const { loading, probe, selectedUrl, setSelectedUrl } = useStreamProbe(url);
 
   useEffect(() => {
@@ -83,10 +82,7 @@ function BatchRowExtras({
         control={control}
         name={`items.${index}.format`}
         render={({ field }) => (
-          <Select
-            value={field.value || format}
-            onValueChange={field.onChange}
-          >
+          <Select value={field.value || format} onValueChange={field.onChange}>
             <SelectTrigger className="h-8 w-[110px] text-xs">
               <SelectValue />
             </SelectTrigger>
@@ -209,7 +205,9 @@ export function BatchDownloadForm() {
                     <TableHead className="w-10">#</TableHead>
                     <TableHead>Title / file name</TableHead>
                     <TableHead>m3u8 link</TableHead>
-                    <TableHead className="w-[160px]">Format / quality</TableHead>
+                    <TableHead className="w-[160px]">
+                      Format / quality
+                    </TableHead>
                     <TableHead className="w-12" />
                   </TableRow>
                 </TableHeader>
@@ -225,7 +223,7 @@ export function BatchDownloadForm() {
                           {...register(`items.${index}.title`)}
                         />
                         {errors.items?.[index]?.title && (
-                          <p className="mt-1 text-xs text-destructive break-words [overflow-wrap:anywhere]">
+                          <p className="mt-1 text-xs text-destructive break-words wrap-anywhere">
                             {errors.items[index]?.title?.message}
                           </p>
                         )}
@@ -237,7 +235,7 @@ export function BatchDownloadForm() {
                           {...register(`items.${index}.url`)}
                         />
                         {errors.items?.[index]?.url && (
-                          <p className="mt-1 text-xs text-destructive break-words [overflow-wrap:anywhere]">
+                          <p className="mt-1 text-xs text-destructive break-words wrap-anywhere">
                             {errors.items[index]?.url?.message}
                           </p>
                         )}

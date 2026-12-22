@@ -12,7 +12,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorCard } from "@/components/ui/error-card";
 import { api, getApiErrorMessage } from "@/lib/api";
-import { OUTPUT_FORMATS, type ProbeResult, type StreamVariant } from "@/types/download";
+import {
+  OUTPUT_FORMATS,
+  type ProbeResult,
+  type StreamVariant,
+} from "@/types/download";
 import { cn } from "@/lib/utils";
 
 export function FormatSelect({
@@ -61,9 +65,13 @@ export function useStreamProbe(url: string) {
     const t = setTimeout(() => {
       void (async () => {
         try {
-          const { data } = await api.post<{ result: ProbeResult }>("/probe", {
-            url: trimmed,
-          }, { signal: controller.signal });
+          const { data } = await api.post<{ result: ProbeResult }>(
+            "/probe",
+            {
+              url: trimmed,
+            },
+            { signal: controller.signal },
+          );
           if (controller.signal.aborted) return;
           setError(null);
           setProbe(data.result);
@@ -114,7 +122,9 @@ export function ResolutionPicker({
       <div className="space-y-2">
         <Label>Resolution</Label>
         <Skeleton className="h-9 w-full" />
-        <p className="text-xs text-muted-foreground">Probing stream variants…</p>
+        <p className="text-xs text-muted-foreground">
+          Probing stream variants…
+        </p>
       </div>
     );
   }
@@ -148,11 +158,11 @@ export function ResolutionPicker({
   return (
     <div className="min-w-0 space-y-2">
       <Label htmlFor="resolution-picker">Resolution / quality</Label>
-      <Select
-        value={value}
-        onValueChange={(v) => onSelect(v)}
-      >
-        <SelectTrigger id="resolution-picker" className="w-full font-mono text-xs">
+      <Select value={value} onValueChange={(v) => onSelect(v)}>
+        <SelectTrigger
+          id="resolution-picker"
+          className="w-full font-mono text-xs"
+        >
           <SelectValue placeholder="Choose resolution" />
         </SelectTrigger>
         <SelectContent>
@@ -168,7 +178,7 @@ export function ResolutionPicker({
         </SelectContent>
       </Select>
       {error && (
-        <p className="text-xs text-red-700 break-words [overflow-wrap:anywhere] dark:text-red-300">
+        <p className="text-xs text-red-700 break-words wrap-anywhere dark:text-red-300">
           {error}
         </p>
       )}

@@ -45,7 +45,12 @@ export function SingleDownloadForm({
     formState: { errors, isSubmitting },
   } = useForm<SingleDownloadInput>({
     resolver: zodResolver(singleDownloadSchema),
-    defaultValues: { title: "", url: initialUrl, format: "mp4", resolution: null },
+    defaultValues: {
+      title: "",
+      url: initialUrl,
+      format: "mp4",
+      resolution: null,
+    },
   });
 
   const url = useWatch({ control, name: "url" }) || "";
@@ -103,7 +108,7 @@ export function SingleDownloadForm({
                 {...register("title")}
               />
               {errors.title && (
-                <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                <p className="text-sm text-destructive break-words wrap-anywhere">
                   {errors.title.message}
                 </p>
               )}
@@ -118,7 +123,7 @@ export function SingleDownloadForm({
                 {...register("url")}
               />
               {errors.url && (
-                <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                <p className="text-sm text-destructive break-words wrap-anywhere">
                   {errors.url.message}
                 </p>
               )}

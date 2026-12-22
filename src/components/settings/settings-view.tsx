@@ -416,7 +416,7 @@ export function SettingsView() {
 
         <CardContent className="space-y-4">
           {swError && (
-            <div className="rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-900 [overflow-wrap:anywhere] dark:text-red-200">
+            <div className="rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-900 wrap-anywhere dark:text-red-200">
               {swError}
             </div>
           )}
@@ -443,7 +443,11 @@ export function SettingsView() {
                 Installed
               </Badge>
             ) : installPrompt ? (
-              <Button type="button" size="sm" onClick={() => void handleInstall()}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleInstall()}
+              >
                 <Download className="size-3.5" />
                 Install app
               </Button>
@@ -467,7 +471,9 @@ export function SettingsView() {
                 onClick={() => void handleCheckUpdate()}
               >
                 <RefreshCw
-                  className={checkingUpdate ? "size-3.5 animate-spin" : "size-3.5"}
+                  className={
+                    checkingUpdate ? "size-3.5 animate-spin" : "size-3.5"
+                  }
                 />
                 {checkingUpdate ? "Checking…" : "Check for updates"}
               </Button>

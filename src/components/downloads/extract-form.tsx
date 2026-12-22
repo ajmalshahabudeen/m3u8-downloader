@@ -52,7 +52,11 @@ function formatElapsed(seconds: number) {
   return m > 0 ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
 }
 
-function phaseLabel(phase: ExtractPhase, deep: boolean, elapsed: number): string {
+function phaseLabel(
+  phase: ExtractPhase,
+  deep: boolean,
+  elapsed: number,
+): string {
   if (phase === "probing") {
     return "Probing stream variants…";
   }
@@ -242,12 +246,12 @@ export function ExtractForm({
               Extract from video URL
             </CardTitle>
             <CardDescription>
-              Paste a page URL. Extraction runs <strong>entirely on the
-              server</strong>{" "}
-              (Python). With <em>Deep JS scrape</em> enabled, a headless Chromium
-              loads the page like a real browser: executes JS, walks iframes, and
-              intercepts network <span className="font-mono">.m3u8</span> requests
-              — no client-side iframe (that hits CORS). Flaky TLS is{" "}
+              Paste a page URL. Extraction runs{" "}
+              <strong>entirely on the server</strong> (Python). With{" "}
+              <em>Deep JS scrape</em> enabled, a headless Chromium loads the
+              page like a real browser: executes JS, walks iframes, and
+              intercepts network <span className="font-mono">.m3u8</span>{" "}
+              requests — no client-side iframe (that hits CORS). Flaky TLS is{" "}
               <strong>auto-retried</strong> so you usually only need one click.
             </CardDescription>
           </CardHeader>
@@ -267,7 +271,11 @@ export function ExtractForm({
                       {...register("url")}
                     />
                   </div>
-                  <Button type="submit" disabled={extracting} className="min-w-[9.5rem]">
+                  <Button
+                    type="submit"
+                    disabled={extracting}
+                    className="min-w-[9.5rem]"
+                  >
                     {extracting ? (
                       <>
                         <FiLoader className="mr-2 h-4 w-4 animate-spin" />
@@ -279,29 +287,35 @@ export function ExtractForm({
                   </Button>
                 </div>
                 {errors.url && (
-                  <p className="text-sm text-destructive break-words [overflow-wrap:anywhere]">
+                  <p className="text-sm text-destructive break-words wrap-anywhere">
                     {errors.url.message}
                   </p>
                 )}
               </div>
 
               <div className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
-                              <Checkbox
-                                id="deep-mode"
-                                className="mt-1"
-                                checked={deepMode}
-                                disabled={extracting}
-                                onCheckedChange={(v) => setDeepMode(v === true)}
-                              />
-                              <Label htmlFor="deep-mode" className="cursor-pointer font-normal">
-                                <span className="font-medium">Deep JS scrape (recommended)</span>
-                                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                                  Uses headless Chromium on the server to catch streams injected
-                                  by JavaScript players, XHR/fetch, and nested iframes. Slower
-                                  (~15–90s with retries) but much more complete.
-                                </span>
-                              </Label>
-                            </div>
+                <Checkbox
+                  id="deep-mode"
+                  className="mt-1"
+                  checked={deepMode}
+                  disabled={extracting}
+                  onCheckedChange={(v) => setDeepMode(v === true)}
+                />
+                <Label
+                  htmlFor="deep-mode"
+                  className="cursor-pointer font-normal"
+                >
+                  <span className="font-medium">
+                    Deep JS scrape (recommended)
+                  </span>
+                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                    Uses headless Chromium on the server to catch streams
+                    injected by JavaScript players, XHR/fetch, and nested
+                    iframes. Slower (~15–90s with retries) but much more
+                    complete.
+                  </span>
+                </Label>
+              </div>
 
               {extracting && (
                 <div
@@ -317,7 +331,11 @@ export function ExtractForm({
                         {formatElapsed(elapsed)}
                       </Badge>
                       <Badge variant="outline" className="text-xs">
-                        {phase === "probing" ? "probe" : deepMode ? "deep" : "static"}
+                        {phase === "probing"
+                          ? "probe"
+                          : deepMode
+                            ? "deep"
+                            : "static"}
                       </Badge>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -396,7 +414,11 @@ export function ExtractForm({
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <FormatSelect value={format} onChange={setFormat} id="ex-format" />
+                <FormatSelect
+                  value={format}
+                  onChange={setFormat}
+                  id="ex-format"
+                />
                 <ResolutionPicker
                   loading={phase === "probing"}
                   variants={probe?.variants ?? []}
@@ -414,7 +436,9 @@ export function ExtractForm({
                         <TableRow>
                           <TableHead className="w-12" />
                           <TableHead>Stream</TableHead>
-                          <TableHead className="w-24 text-right">Copy</TableHead>
+                          <TableHead className="w-24 text-right">
+                            Copy
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -435,7 +459,7 @@ export function ExtractForm({
                               </TableCell>
                               <TableCell className="min-w-0 max-w-md whitespace-normal">
                                 <div className="min-w-0 space-y-0.5">
-                                  <div className="text-sm font-medium break-words [overflow-wrap:anywhere]">
+                                  <div className="text-sm font-medium break-words wrap-anywhere">
                                     {c.label}
                                   </div>
                                   <code className="block max-w-full sm:max-w-[480px] truncate font-mono text-xs text-muted-foreground">
@@ -472,7 +496,7 @@ export function ExtractForm({
               {result.warnings.length > 0 && (
                 <ul className="list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {result.warnings.map((w) => (
-                    <li key={w} className="break-words [overflow-wrap:anywhere]">
+                    <li key={w} className="break-words wrap-anywhere">
                       {w}
                     </li>
                   ))}

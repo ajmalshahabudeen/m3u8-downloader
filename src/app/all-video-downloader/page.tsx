@@ -21,7 +21,7 @@ export default async function AllVideoDownloaderPage({
         </p>
       </div>
       <AllVideoForm initialUrl={initialUrl} />
-      <DownloadsList />
+      <DownloadsList title="Recent downloads" />
     </div>
   );
 }
