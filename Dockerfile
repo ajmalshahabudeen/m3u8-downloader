@@ -70,9 +70,13 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     REDIS_URL=redis://redis:6379/0 \
     QUEUE_BACKEND=celery
 
+# Install Bun after heavy OS/Python layers so BuildKit cache is preserved
+COPY --from=oven/bun:1.5.0-slim /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx && bun --version
+
 FROM base AS deps
-COPY package.json package-lock.json ./
-RUN npm ci --legacy-peer-deps --ignore-scripts
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --ignore-scripts
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
@@ -82,12 +86,20 @@ ARG APP_URL=""
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NODE_ENV=production \
     APP_URL=${APP_URL} \
-    NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
+    NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH} \
+    NEXT_BUILD_CPUS=2 \
+    RAYON_NUM_THREADS=2
 
 RUN mkdir -p /app/data /app/downloads \
-  && npm rebuild better-sqlite3 \
-  && npx prisma generate \
-  && npm run build
+  && for d in $(find /app/node_modules -type d -name better-sqlite3 ! -path '*/@types/*'); do \
+       if [ -f "$d/binding.gyp" ] && [ ! -d "$d/prebuilds" ]; then \
+         echo "Installing native addon: $d"; \
+         (cd "$d" && bun run install); \
+       fi; \
+       node -e "const DB=require(process.argv[1]); const db=new DB(':memory:'); if(db.prepare('SELECT 1 AS ok').get().ok!==1) process.exit(1); db.close(); console.log('better-sqlite3-ok:', process.argv[1])" "$d"; \
+     done \
+  && bunx --no-install prisma generate \
+  && bun run build
 
 FROM base AS runner
 WORKDIR /app
@@ -108,7 +120,7 @@ RUN mkdir -p /app/data /app/downloads \
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/package-lock.json ./package-lock.json
+COPY --from=builder /app/bun.lock ./bun.lock
 COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/base-path.js /app/server.mjs ./
 COPY --from=builder /app/prisma ./prisma
@@ -127,4 +139,4 @@ EXPOSE 38478
 VOLUME ["/app/data", "/app/downloads"]
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
-CMD ["npm", "run", "start"]
+CMD ["bun", "run", "start"]

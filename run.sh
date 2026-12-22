@@ -227,7 +227,7 @@ list_fingerprint_files() {
     Dockerfile \
     docker-compose.yml \
     package.json \
-    package-lock.json \
+    bun.lock \
     base-path.js \
     server.mjs \
     next.config.ts \

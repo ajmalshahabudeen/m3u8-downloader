@@ -3,9 +3,15 @@ import type { NextConfig } from "next";
 import { resolveBasePath } from "./base-path";
 
 const basePath = resolveBasePath();
+const parsedBuildCpus = Number.parseInt(process.env.NEXT_BUILD_CPUS ?? "", 10);
+const buildCpus =
+  Number.isFinite(parsedBuildCpus) && parsedBuildCpus > 0
+    ? parsedBuildCpus
+    : undefined;
 
 const nextConfig: NextConfig = {
   ...(basePath ? { basePath } : {}),
+  ...(buildCpus ? { experimental: { cpus: buildCpus } } : {}),
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath ?? "",
   },

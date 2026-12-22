@@ -67,19 +67,19 @@ conn.close()
 PY
 
 echo "→ Running Prisma migrations..."
-if ! npx prisma migrate deploy; then
+if ! bunx --no-install prisma migrate deploy; then
   echo "⚠ migrate deploy failed — if columns already exist, mark known migrations applied"
   # Recover from "duplicate column" after columns were added out-of-band
-  npx prisma migrate resolve --applied 20260725200000_add_format_stage_resolution 2>/dev/null || true
-  npx prisma migrate resolve --applied 20260726120000_add_referer 2>/dev/null || true
-  npx prisma migrate resolve --applied 20260726210000_all_video_fields 2>/dev/null || true
-  npx prisma migrate deploy || true
+  bunx --no-install prisma migrate resolve --applied 20260725200000_add_format_stage_resolution 2>/dev/null || true
+  bunx --no-install prisma migrate resolve --applied 20260726120000_add_referer 2>/dev/null || true
+  bunx --no-install prisma migrate resolve --applied 20260726210000_all_video_fields 2>/dev/null || true
+  bunx --no-install prisma migrate deploy || true
 fi
 
 echo "→ Syncing Prisma schema to database..."
-if ! npx prisma db push --accept-data-loss; then
+if ! bunx --no-install prisma db push --accept-data-loss; then
   echo "⚠ prisma db push failed — trying without accept-data-loss"
-  npx prisma db push || echo "⚠ schema sync failed"
+  bunx --no-install prisma db push || echo "⚠ schema sync failed"
 fi
 
 echo "→ Ensuring SQLite WAL mode (multi-worker safe)..."
