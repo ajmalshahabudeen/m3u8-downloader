@@ -1,23 +1,28 @@
 # `src/app/` Documentation
 
-Next.js App Router routes, global layout, icons, error boundaries, and API route handlers for `m3u8-downloader`.
+Next.js App Router routes, global layout, PWA manifest/icons, error boundaries, and API route handlers for `m3u8-downloader`.
 
 ## App Pages & Boundaries
 
-- `layout.tsx`: Root layout configuring `Exo_2` and `JetBrains_Mono` fonts, `GridPattern` background, sticky `Header`, `overflow-x-clip` / `min-w-0` horizontal overflow protection, basePath-aware favicon metadata, and footer. Created with the Next.js App Router setup and updated for subpath deployments and layout overflow safety.
-- `globals.css`: Tailwind v4 theme variables and light/dark tokens. Created via shadcn/ui initialization.
+- `layout.tsx`: Root layout configuring `Exo_2` and `JetBrains_Mono` fonts, `GridPattern` background, sticky `Header`, `OfflineBanner`, `viewport` (`themeColor`), PWA metadata (`applicationName`, `appleWebApp`, basePath-aware `manifest` and icon links), `data-overlayscrollbars-initialize` on `<html>`/`<body>`, `overflow-x-clip` / `min-w-0` horizontal overflow protection, and footer. Created with the Next.js App Router setup and updated for subpath deployments, overflow safety, PWA metadata, offline UI, and custom scrollbars.
+- `globals.css`: Tailwind v4 theme variables, light/dark tokens, and custom `.os-scrollbar.os-theme-button` OverlayScrollbars theme (transparent track with floating pill button thumb) plus matching thin transparent nested scrollbars. Created via shadcn/ui initialization and extended for custom button-like scrollbars.
 - `page.tsx`: Home route rendering `SingleDownloadForm` and `DownloadsList`. Created for single HLS downloads.
 - `batch/page.tsx`: Batch route rendering `BatchDownloadForm` and `DownloadsList`. Created for multi-row HLS downloads.
 - `extract/page.tsx`: Page extraction route rendering `ExtractForm` and `DownloadsList`. Created for scraping `.m3u8` URLs from video pages.
 - `all-video-downloader/page.tsx`: Universal downloader route rendering `AllVideoForm` and `DownloadsList`. Created for `yt-dlp` / HLS / direct link downloads.
 - `youtube-playlist/page.tsx`: Dedicated playlist route rendering `YouTubePlaylistForm` and `DownloadsList`. Created for flat-extracted YouTube playlist downloading.
+- `settings/page.tsx`: Settings route rendering `SettingsView` for PWA notification toggles, app installation/SW updates, offline cache clearing, and connection status. Created for user-configurable PWA download notifications.
+- `offline/page.tsx`: Dedicated offline & server-unavailable fallback route rendering `OfflineView`, precached by `public/sw.js`. Created for resilient offline navigation with retry/reload/navigation actions.
+- `manifest.ts`: Next.js Web App Manifest generator returning basePath-aware `id`, `start_url`, `scope`, app icons (including `192`, `512`, and `maskable` variants), and shortcuts. Created for PWA installability.
+- `pwa-icon/[variant]/route.tsx`: Static-param PNG route handler using shared `renderAppIcon` (`src/lib/app-icon.tsx`) to serve `192`, `512`, `maskable-192`, and `maskable-512` icons with immutable cache headers. Created from `src/app/icon.tsx` artwork for PWA manifests.
 - `error.tsx`: Segment-level React Error Boundary (`'use client'`) displaying Next.js runtime/render errors inside a transparent, blurred red `ErrorCard` with retry (`unstable_retry` / `reset`) and home navigation. Created for resilient App Router error handling.
 - `global-error.tsx`: Root-layout fallback Error Boundary (`'use client'`) rendering its own `<html>`/`<body>`, `./globals.css`, and glassmorphic red `ErrorCard` with retry/reload controls. Created for critical root layout recovery.
 - `not-found.tsx`: Custom 404 fallback page displaying a glassmorphic red `ErrorCard` and home link. Created for unmatched routes.
-- `icon.tsx` & `apple-icon.tsx`: Dynamic PNG app icons generated via `next/og` `ImageResponse`. Created for modern HLS branding.
+- `icon.tsx` & `apple-icon.tsx`: Dynamic PNG app icons generated via shared `renderAppIcon` (`src/lib/app-icon.tsx`). Created for modern HLS branding and unified with PWA manifest icons.
 
 ## API Route Handlers (`api/`)
 
+- `api/health/route.ts`: Lightweight `GET`/`HEAD` health probe (`no-store`) used by `connectivity-store.ts` to distinguish network offline from server unreachable (including when WebSockets are blocked by a proxy). Created for offline/server-unavailable detection.
 - `api/downloads/route.ts`, `api/downloads/[id]/route.ts`, `api/downloads/[id]/file/route.ts`: CRUD, retry, physical file cleanup, and local MP4/media file streaming endpoints. Created for SQLite/Prisma job management.
 - `api/probe/route.ts`: HLS master playlist variant probing endpoint. Created for resolution selection.
 - `api/extract/route.ts`: Server-side Python/Playwright `.m3u8` stream extraction endpoint. Created for `/extract`.

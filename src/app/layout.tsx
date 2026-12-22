@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Exo_2, JetBrains_Mono } from "next/font/google";
 import { Header } from "@/components/layout/header";
+import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { Providers } from "@/components/providers";
 import { GridPattern } from "@/components/magic-ui/grid-pattern";
 import { withBasePath } from "@/lib/api";
@@ -19,12 +20,31 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#090d16" },
+  ],
+};
+
 export const metadata: Metadata = {
   title: "m3u8 Downloader",
+  applicationName: "m3u8 Downloader",
   description:
     "Download public videos & HLS — single, batch, extract, or all-video (yt-dlp).",
+  appleWebApp: {
+    capable: true,
+    title: "m3u8 Downloader",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
   ...(process.env.NEXT_PUBLIC_BASE_PATH
     ? {
+        manifest: withBasePath("/manifest.webmanifest"),
         icons: {
           icon: [
             { url: withBasePath("/icon"), sizes: "32x32", type: "image/png" },
@@ -50,9 +70,13 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
+      data-overlayscrollbars-initialize=""
       className={`${exo2.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="relative flex min-h-full flex-col overflow-x-clip bg-background font-sans text-foreground">
+      <body
+        data-overlayscrollbars-initialize=""
+        className="relative flex min-h-full flex-col overflow-x-clip bg-background font-sans text-foreground"
+      >
         <Providers>
           <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
             <GridPattern
@@ -70,6 +94,7 @@ export default function RootLayout({
             <div className="absolute inset-0 bg-gradient-to-b from-background via-background/80 to-background" />
           </div>
           <Header />
+          <OfflineBanner />
           <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
             {children}
           </main>

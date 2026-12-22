@@ -128,3 +128,123 @@
     @apply font-sans;
   }
 }
+
+/* Custom OverlayScrollbars button-style floating pill without track background */
+.os-scrollbar.os-theme-button {
+  box-sizing: border-box;
+  --os-size: 14px;
+  --os-padding-perpendicular: 3px;
+  --os-padding-axis: 6px;
+  --os-track-border-radius: 9999px;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: transparent;
+  --os-track-bg-active: transparent;
+  --os-track-border: none;
+  --os-track-border-hover: none;
+  --os-track-border-active: none;
+  --os-handle-border-radius: 9999px;
+  --os-handle-min-size: 42px;
+  --os-handle-perpendicular-size: 8px;
+  --os-handle-perpendicular-size-hover: 9px;
+  --os-handle-perpendicular-size-active: 9px;
+  --os-handle-interactive-area-offset: 6px;
+  --os-handle-bg: color-mix(in oklch, var(--background) 82%, transparent);
+  --os-handle-bg-hover: color-mix(in oklch, var(--accent) 95%, transparent);
+  --os-handle-bg-active: color-mix(in oklch, var(--primary) 16%, var(--background));
+  --os-handle-border: 1px solid color-mix(in oklch, var(--foreground) 18%, transparent);
+  --os-handle-border-hover: 1px solid color-mix(in oklch, var(--foreground) 34%, transparent);
+  --os-handle-border-active: 1px solid color-mix(in oklch, var(--foreground) 46%, transparent);
+  background: transparent;
+  pointer-events: none;
+}
+
+.os-scrollbar.os-theme-button .os-scrollbar-track,
+.os-scrollbar.os-theme-button .os-scrollbar-track:hover,
+.os-scrollbar.os-theme-button .os-scrollbar-track:active {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.os-scrollbar.os-theme-button .os-scrollbar-handle {
+  cursor: grab;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition:
+    opacity 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    width 0.16s ease,
+    height 0.16s ease;
+}
+
+.os-scrollbar.os-theme-button .os-scrollbar-handle:hover {
+  box-shadow:
+    0 2px 8px rgba(15, 23, 42, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.os-scrollbar.os-theme-button .os-scrollbar-handle:active {
+  cursor: grabbing;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.18),
+    inset 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.dark .os-scrollbar.os-theme-button {
+  --os-handle-bg: color-mix(in oklch, var(--secondary) 78%, transparent);
+  --os-handle-bg-hover: color-mix(in oklch, var(--accent) 95%, transparent);
+  --os-handle-bg-active: color-mix(in oklch, var(--primary) 28%, var(--secondary));
+  --os-handle-border: 1px solid rgba(255, 255, 255, 0.2);
+  --os-handle-border-hover: 1px solid rgba(255, 255, 255, 0.36);
+  --os-handle-border-active: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.dark .os-scrollbar.os-theme-button .os-scrollbar-handle {
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.dark .os-scrollbar.os-theme-button .os-scrollbar-handle:hover {
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.dark .os-scrollbar.os-theme-button .os-scrollbar-handle:active {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Keep nested scrollbars transparent and pill-like to match */
+pre,
+nav,
+[data-lenis-prevent] {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+}
+pre::-webkit-scrollbar,
+nav::-webkit-scrollbar,
+[data-lenis-prevent]::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+pre::-webkit-scrollbar-track,
+nav::-webkit-scrollbar-track,
+[data-lenis-prevent]::-webkit-scrollbar-track {
+  background: transparent;
+}
+pre::-webkit-scrollbar-thumb,
+nav::-webkit-scrollbar-thumb,
+[data-lenis-prevent]::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 18%, transparent);
+  background: color-mix(in oklch, var(--background) 80%, transparent);
+}

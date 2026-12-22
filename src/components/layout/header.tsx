@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Settings } from "lucide-react";
 import {
   HiOutlineDownload,
   HiOutlineViewGridAdd,
@@ -10,6 +11,12 @@ import {
   HiOutlineCollection,
 } from "react-icons/hi";
 import { AnimatedThemeToggler } from "@/components/magic-ui/animated-theme-toggler";
+import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const links = [
@@ -115,7 +122,33 @@ export function Header() {
             })}
           </nav>
         </div>
-        <AnimatedThemeToggler />
+        <div className="flex shrink-0 items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                asChild
+                variant="outline"
+                size="icon"
+                className={cn(
+                  pathname.startsWith("/settings") &&
+                    "border-primary/40 bg-muted text-foreground",
+                )}
+              >
+                <Link
+                  href="/settings"
+                  aria-label="Settings"
+                  aria-current={
+                    pathname.startsWith("/settings") ? "page" : undefined
+                  }
+                >
+                  <Settings className="h-4 w-4" />
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Settings</TooltipContent>
+          </Tooltip>
+          <AnimatedThemeToggler />
+        </div>
       </div>
     </header>
   );
