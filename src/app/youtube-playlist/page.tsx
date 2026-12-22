@@ -1,7 +1,14 @@
 import { YouTubePlaylistForm } from "@/components/downloads/youtube-playlist-form";
 import { DownloadsList } from "@/components/downloads/downloads-list";
+import { extractInitialUrl } from "@/lib/url-intelligence";
 
-export default function YouTubePlaylistPage() {
+export default async function YouTubePlaylistPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const initialUrl = extractInitialUrl(await searchParams);
+
   return (
     <div className="space-y-10">
       <div className="space-y-2">
@@ -15,7 +22,7 @@ export default function YouTubePlaylistPage() {
         </p>
       </div>
 
-      <YouTubePlaylistForm />
+      <YouTubePlaylistForm initialUrl={initialUrl} />
 
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Download Queue & History</h2>

@@ -1,25 +1,14 @@
-import { SingleDownloadForm } from "@/components/downloads/single-download-form";
+import { SmartUrlAnalyzer } from "@/components/downloads/smart-url-analyzer";
 import { DownloadsList } from "@/components/downloads/downloads-list";
 
 export default function HomePage() {
   return (
-    <div className="space-y-8">
-      <div className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          Download an m3u8 stream
-        </h1>
-        <p className="max-w-2xl text-muted-foreground">
-          Enter a title and paste your HLS playlist URL. The server queues the
-          job and converts segments to a single MP4 file you can download when
-          ready.
-        </p>
-      </div>
+    <div className="space-y-16">
+      <SmartUrlAnalyzer />
 
-      <SingleDownloadForm />
-
-      <section className="space-y-3">
+      <section id="recent-downloads" className="scroll-mt-24 space-y-3">
         <h2 className="text-lg font-medium">Recent downloads</h2>
-        <DownloadsList emptyMessage="Queue your first m3u8 link above." />
+        <DownloadsList emptyMessage="Analyze and queue a video link above to get started." />
       </section>
     </div>
   );

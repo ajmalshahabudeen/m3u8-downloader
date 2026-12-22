@@ -2,14 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { motion } from "motion/react";
 import { Settings } from "lucide-react";
-import {
-  HiOutlineDownload,
-  HiOutlineViewGridAdd,
-  HiOutlineSearchCircle,
-  HiOutlineGlobeAlt,
-  HiOutlineCollection,
-} from "react-icons/hi";
 import { AnimatedThemeToggler } from "@/components/magic-ui/animated-theme-toggler";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,23 +11,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { NAV_LINKS, isNavLinkActive } from "@/components/layout/nav-links";
 import { cn } from "@/lib/utils";
-
-const links = [
-  { href: "/", label: "Single Download", icon: HiOutlineDownload },
-  { href: "/batch", label: "Batch Downloads", icon: HiOutlineViewGridAdd },
-  { href: "/extract", label: "From URL", icon: HiOutlineSearchCircle },
-  {
-    href: "/all-video-downloader",
-    label: "All Video",
-    icon: HiOutlineGlobeAlt,
-  },
-  {
-    href: "/youtube-playlist",
-    label: "YouTube Playlist",
-    icon: HiOutlineCollection,
-  },
-];
 
 export function Header() {
   const pathname = usePathname();
@@ -46,7 +25,7 @@ export function Header() {
             href="/"
             className="flex shrink-0 items-center gap-2 font-semibold tracking-tight"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-linear-to-br from-slate-950 via-indigo-950 to-indigo-900 border border-indigo-500/40 shadow-sm">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-500/40 bg-linear-to-br from-slate-950 via-indigo-950 to-indigo-900 shadow-sm">
               <svg
                 width="20"
                 height="20"
@@ -98,23 +77,41 @@ export function Header() {
                 </defs>
               </svg>
             </span>
-            <span className="hidden font-heading sm:inline">m3u8 Downloader</span>
+            <span className="font-heading whitespace-nowrap text-sm sm:text-base">
+              Video Downloader
+            </span>
           </Link>
-          <nav className="flex items-center gap-1 overflow-x-auto">
-            {links.map(({ href, label, icon: Icon }) => {
-              const active =
-                href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+          {/* Desktop & tablet top navigation (mobile uses MobileBottomNav) */}
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-1 md:flex"
+          >
+            {NAV_LINKS.map(({ href, label, icon: Icon }) => {
+              const active = isNavLinkActive(pathname, href);
               return (
                 <Link
                   key={href}
                   href={href}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex items-center gap-2 rounded-md px-2.5 py-2 text-sm whitespace-nowrap transition-colors sm:px-3",
+                    "relative inline-flex items-center gap-2 rounded-md px-2.5 py-2 text-sm whitespace-nowrap transition-colors lg:px-3",
                     active
-                      ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-active-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 34,
+                      }}
+                      className="absolute inset-0 -z-10 rounded-md bg-muted"
+                    />
+                  )}
                   <Icon className="h-4 w-4 shrink-0" />
                   <span className="hidden lg:inline">{label}</span>
                 </Link>
@@ -122,6 +119,7 @@ export function Header() {
             })}
           </nav>
         </div>
+
         <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>

@@ -74,7 +74,11 @@ function phaseLabel(phase: ExtractPhase, deep: boolean, elapsed: number): string
   return "Almost there — some CDNs drop the first few handshakes…";
 }
 
-export function ExtractForm() {
+export function ExtractForm({
+  initialUrl = "",
+}: {
+  initialUrl?: string;
+} = {}) {
   const addOne = useDownloadStore((s) => s.addOne);
   const [result, setResult] = useState<ExtractResult | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -97,7 +101,7 @@ export function ExtractForm() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { url: "" },
+    defaultValues: { url: initialUrl },
   });
 
   // Elapsed timer while extract/probe is running

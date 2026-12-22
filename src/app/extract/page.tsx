@@ -1,7 +1,14 @@
 import { ExtractForm } from "@/components/downloads/extract-form";
 import { DownloadsList } from "@/components/downloads/downloads-list";
+import { extractInitialUrl } from "@/lib/url-intelligence";
 
-export default function ExtractPage() {
+export default async function ExtractPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const initialUrl = extractInitialUrl(await searchParams);
+
   return (
     <div className="space-y-8">
       <div className="space-y-2">
@@ -15,7 +22,7 @@ export default function ExtractPage() {
         </p>
       </div>
 
-      <ExtractForm />
+      <ExtractForm initialUrl={initialUrl} />
 
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Recent downloads</h2>

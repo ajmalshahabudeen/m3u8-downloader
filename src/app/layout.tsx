@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Exo_2, JetBrains_Mono } from "next/font/google";
 import { Header } from "@/components/layout/header";
+import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { Providers } from "@/components/providers";
 import { GridPattern } from "@/components/magic-ui/grid-pattern";
@@ -30,7 +31,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "m3u8 Downloader",
+  title: "Video Downloader",
   applicationName: "m3u8 Downloader",
   description:
     "Download public videos & HLS — single, batch, extract, or all-video (yt-dlp).",
@@ -98,9 +99,10 @@ export default function RootLayout({
           <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
             {children}
           </main>
-          <footer className="border-t py-6 text-center font-mono text-xs text-muted-foreground">
-            m3u8 Downloader · Next.js · Prisma · Redis/Celery · yt-dlp / ffmpeg
+          <footer className="border-t py-6 pb-24 text-center font-mono text-xs text-muted-foreground md:pb-6">
+            Video Downloader · Next.js · Prisma · Redis/Celery · yt-dlp / ffmpeg
           </footer>
+          <MobileBottomNav />
         </Providers>
       </body>
     </html>

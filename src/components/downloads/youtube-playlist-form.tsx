@@ -80,7 +80,11 @@ function formatSeconds(secs?: number | null): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function YouTubePlaylistForm() {
+export function YouTubePlaylistForm({
+  initialUrl = "",
+}: {
+  initialUrl?: string;
+} = {}) {
   const addCreated = useDownloadStore((s) => s.addCreated);
 
   const [analyzing, setAnalyzing] = useState(false);
@@ -108,7 +112,7 @@ export function YouTubePlaylistForm() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { url: "" },
+    defaultValues: { url: initialUrl },
   });
 
   const progressHint = useMemo(() => {

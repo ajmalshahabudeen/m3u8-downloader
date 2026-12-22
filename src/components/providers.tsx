@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import { connectDownloads } from "@/store/download-store";
 import { startConnectivityMonitor } from "@/store/connectivity-store";
@@ -20,13 +21,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-      <TooltipProvider delayDuration={200}>
-        <SmoothScroll />
-        <PwaManager />
-        {children}
-        <Toaster richColors position="top-right" />
-      </TooltipProvider>
-    </ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <TooltipProvider delayDuration={200}>
+          <SmoothScroll />
+          <PwaManager />
+          {children}
+          <Toaster richColors position="top-right" />
+        </TooltipProvider>
+      </ThemeProvider>
+    </MotionConfig>
   );
 }

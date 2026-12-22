@@ -29,7 +29,11 @@ import {
   useStreamProbe,
 } from "@/components/downloads/format-resolution-fields";
 
-export function SingleDownloadForm() {
+export function SingleDownloadForm({
+  initialUrl = "",
+}: {
+  initialUrl?: string;
+} = {}) {
   const addOne = useDownloadStore((s) => s.addOne);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -41,7 +45,7 @@ export function SingleDownloadForm() {
     formState: { errors, isSubmitting },
   } = useForm<SingleDownloadInput>({
     resolver: zodResolver(singleDownloadSchema),
-    defaultValues: { title: "", url: "", format: "mp4", resolution: null },
+    defaultValues: { title: "", url: initialUrl, format: "mp4", resolution: null },
   });
 
   const url = useWatch({ control, name: "url" }) || "";

@@ -10,7 +10,8 @@ downloadm3u8 -o output.mp4 "https://…/playlist.m3u8"
 
 ## Features
 
-- **Single download** (`/`) — title + m3u8 link form
+- **Video Downloader / Smart Analyzer** (`/`) — centered single input that identifies the URL type and shows the right next step
+- **Single download** (`/single`) — title + m3u8 link form
 - **Batch downloads** (`/batch`) — table UI for multiple jobs
 - **From URL** (`/extract`) — paste a video page URL; auto-fetch title + m3u8 when present
 - **All-video downloader** (`/all-video-downloader`) — public page/media URLs via **yt-dlp** + HLS/ffmpeg + direct HTTP (DRM hosts blocked)

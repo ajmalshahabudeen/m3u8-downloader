@@ -57,9 +57,15 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       {
+        name: "Video Downloader",
+        short_name: "Analyze",
+        url: withBasePath("/"),
+        icons: [{ src: withBasePath("/pwa-icon/192"), sizes: "192x192" }],
+      },
+      {
         name: "Single Download",
         short_name: "Single",
-        url: withBasePath("/"),
+        url: withBasePath("/single"),
         icons: [{ src: withBasePath("/pwa-icon/192"), sizes: "192x192" }],
       },
       {

@@ -62,7 +62,11 @@ const ENGINES = [
   { value: "extract_hls", label: "Page extract → HLS" },
 ] as const;
 
-export function AllVideoForm() {
+export function AllVideoForm({
+  initialUrl = "",
+}: {
+  initialUrl?: string;
+} = {}) {
   const addCreated = useDownloadStore((s) => s.addCreated);
   const [analyzing, setAnalyzing] = useState(false);
   const [queuing, setQueuing] = useState(false);
@@ -86,7 +90,7 @@ export function AllVideoForm() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { url: "" },
+    defaultValues: { url: initialUrl },
   });
 
   const progressHint = useMemo(() => {
