@@ -48,6 +48,11 @@ export function compactToastError(message: string, maxLength = 160): string {
 
 const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
 
+/** App root path without trailing slash for subpaths (matches Next.js trailingSlash: false). */
+export function getAppRootPath(): string {
+  return BASE_PATH || "/";
+}
+
 export function withBasePath(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return BASE_PATH ? `${BASE_PATH}${normalized}` : normalized;

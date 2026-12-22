@@ -1,4 +1,4 @@
-const CACHE_VERSION = "m3u8-dl-v1";
+const CACHE_VERSION = "m3u8-dl-v2";
 const BASE_PATH = new URL(self.registration.scope).pathname.replace(/\/+$/, "");
 
 function withBase(path) {
@@ -6,20 +6,32 @@ function withBase(path) {
   return BASE_PATH ? `${BASE_PATH}${normalized}` : normalized;
 }
 
+const APP_ROOT_URL = BASE_PATH || "/";
 const OFFLINE_URL = withBase("/offline");
 const PRECACHE_URLS = [
   OFFLINE_URL,
-  withBase("/manifest.webmanifest"),
   withBase("/icon"),
   withBase("/apple-icon"),
   withBase("/pwa-icon/192"),
   withBase("/pwa-icon/512"),
 ];
 
+function isUrlInScope(urlString, scopeString) {
+  if (scopeString.endsWith("/")) {
+    return urlString.startsWith(scopeString);
+  }
+  return (
+    urlString === scopeString ||
+    urlString.startsWith(`${scopeString}/`) ||
+    urlString.startsWith(`${scopeString}?`) ||
+    urlString.startsWith(`${scopeString}#`)
+  );
+}
+
 const SERVER_DOWN_STATUSES = new Set([502, 503, 504]);
 
 function fallbackOfflineHtml() {
-  const homeUrl = withBase("/");
+  const homeUrl = APP_ROOT_URL;
   const settingsUrl = withBase("/settings");
   return `<!doctype html>
 <html lang="en">
@@ -113,7 +125,6 @@ function isStaticAsset(pathname) {
     rel.startsWith("/pwa-icon/") ||
     rel === "/icon" ||
     rel === "/apple-icon" ||
-    rel === "/manifest.webmanifest" ||
     /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(rel)
   );
 }
@@ -231,7 +242,7 @@ self.addEventListener("notificationclick", (event) => {
         }
         const scope = self.registration.scope;
         for (const client of clients) {
-          if (client.url.startsWith(scope) && "focus" in client) {
+          if (isUrlInScope(client.url, scope) && "focus" in client) {
             return client.focus().then((focused) => {
               if (
                 focused &&

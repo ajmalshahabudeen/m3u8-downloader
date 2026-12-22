@@ -1,6 +1,6 @@
 "use client";
 
-import { withBasePath } from "@/lib/api";
+import { getAppRootPath, withBasePath } from "@/lib/api";
 
 export type NotificationSupportStatus = NotificationPermission | "unsupported";
 
@@ -55,7 +55,7 @@ export async function showPwaNotification(
   if ("serviceWorker" in navigator) {
     try {
       const registration =
-        (await navigator.serviceWorker.getRegistration(withBasePath("/"))) ??
+        (await navigator.serviceWorker.getRegistration(getAppRootPath())) ??
         (await navigator.serviceWorker.ready);
       if (registration?.showNotification) {
         await registration.showNotification(

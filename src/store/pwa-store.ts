@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { withBasePath } from "@/lib/api";
+import { getAppRootPath } from "@/lib/api";
 import { clearAppCaches } from "@/lib/pwa-notifications";
 
 export type ServiceWorkerStatus =
@@ -61,7 +61,7 @@ export const usePwaStore = create<PwaState>((set, get) => ({
     const reg =
       get().registration ??
       ("serviceWorker" in navigator
-        ? (await navigator.serviceWorker.getRegistration(withBasePath("/"))) ??
+        ? (await navigator.serviceWorker.getRegistration(getAppRootPath())) ??
           null
         : null);
     if (!reg) return false;

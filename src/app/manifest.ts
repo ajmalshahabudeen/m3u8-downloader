@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
-import { withBasePath } from "@/lib/api";
+import { getAppRootPath, withBasePath } from "@/lib/api";
 
 export default function manifest(): MetadataRoute.Manifest {
-  const rootUrl = withBasePath("/");
+  // Match Next.js trailingSlash: false so subpath PWAs don't 308-redirect out of scope.
+  const rootUrl = getAppRootPath();
 
   return {
     id: rootUrl,
@@ -59,7 +60,7 @@ export default function manifest(): MetadataRoute.Manifest {
       {
         name: "Video Downloader",
         short_name: "Analyze",
-        url: withBasePath("/"),
+        url: rootUrl,
         icons: [{ src: withBasePath("/pwa-icon/192"), sizes: "192x192" }],
       },
       {

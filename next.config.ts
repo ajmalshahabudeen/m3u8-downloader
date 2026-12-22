@@ -41,6 +41,10 @@ const nextConfig: NextConfig = {
             value: "nosniff",
           },
           {
+            key: "Service-Worker-Allowed",
+            value: basePath || "/",
+          },
+          {
             key: "Content-Security-Policy",
             value: "default-src 'self'; script-src 'self'",
           },

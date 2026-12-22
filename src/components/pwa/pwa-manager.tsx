@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { fileDownloadUrl, withBasePath } from "@/lib/api";
+import { fileDownloadUrl, getAppRootPath, withBasePath } from "@/lib/api";
 import {
   buildProgressBar,
   showPwaNotification,
@@ -91,11 +91,27 @@ export function PwaManager() {
     } else {
       pwaStore.setSwState({ swStatus: "registering", swError: null });
       const swUrl = withBasePath("/sw.js");
-      const swScope = withBasePath("/");
+      const swScope = getAppRootPath();
+      const expectedScopeUrl = new URL(swScope, window.location.origin).href;
 
       navigator.serviceWorker
         .register(swUrl, { scope: swScope })
         .then((registration) => {
+          // Remove superseded trailing-slash subpath registration (e.g. /videodownloader/).
+          if (swScope !== "/" && navigator.serviceWorker.getRegistrations) {
+            const legacyTrailingScope = `${expectedScopeUrl}/`;
+            void navigator.serviceWorker.getRegistrations().then((regs) => {
+              for (const reg of regs) {
+                if (
+                  reg !== registration &&
+                  reg.scope === legacyTrailingScope
+                ) {
+                  void reg.unregister();
+                }
+              }
+            });
+          }
+
           const trackWaiting = (worker: ServiceWorker | null) => {
             if (!worker) return;
             usePwaStore.getState().setSwState({
@@ -195,7 +211,7 @@ export function PwaManager() {
 
       const seenIds = new Set<string>();
       const now = Date.now();
-      const homeUrl = withBasePath("/");
+      const homeUrl = getAppRootPath();
 
       for (const item of downloads) {
         seenIds.add(item.id);
