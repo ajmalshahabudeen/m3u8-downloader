@@ -11,7 +11,10 @@ const buildCpus =
 
 const nextConfig: NextConfig = {
   ...(basePath ? { basePath } : {}),
-  ...(buildCpus ? { experimental: { cpus: buildCpus } } : {}),
+  experimental: {
+    viewTransition: true,
+    ...(buildCpus ? { cpus: buildCpus } : {}),
+  },
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath ?? "",
   },

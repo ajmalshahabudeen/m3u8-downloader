@@ -18,6 +18,7 @@
     "@prisma/adapter-better-sqlite3": "^7.9.0",
     "@prisma/client": "^7.9.0",
     "@shadcn/react": "^0.3.1",
+    "@videojs/react": "^10.10.0",
     "axios": "^1.18.1",
     "better-sqlite3": "^13.0.1",
     "class-variance-authority": "^0.7.1",

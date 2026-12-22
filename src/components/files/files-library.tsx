@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { ViewTransition, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -29,7 +29,6 @@ import {
 import { HistoryDatePicker } from "@/components/downloads/history-date-picker";
 import { DownloadStatusBadge } from "@/components/downloads/status-badge";
 import { FileDetailsDialog } from "@/components/files/file-details-dialog";
-import { MediaViewerDialog } from "@/components/files/media-viewer-dialog";
 import { RenameDialog } from "@/components/files/rename-dialog";
 import {
   AlertDialog,
@@ -115,7 +114,7 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
   missing: "Missing file",
 };
 
-export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
+export function FilesLibrary() {
   const {
     downloads,
     history,
@@ -141,8 +140,6 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
   const [layoutMode, setLayoutMode] = useState<LayoutMode>("grid");
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const [viewerItemId, setViewerItemId] = useState<string | null>(null);
-  const [dismissedInitialPlay, setDismissedInitialPlay] = useState(false);
   const [renameTarget, setRenameTarget] = useState<DownloadRecord | null>(null);
   const [detailsTarget, setDetailsTarget] = useState<DownloadRecord | null>(
     null,
@@ -155,24 +152,6 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
   }, [loadAll]);
 
   const allItems = historyLoaded ? history : downloads;
-
-  const effectiveViewerItemId =
-    viewerItemId ??
-    (!dismissedInitialPlay && initialPlayId
-      ? (allItems.find(
-          (item) => item.id === initialPlayId && isPlayableDownload(item),
-        )?.id ?? null)
-      : null);
-
-  const openViewer = (id: string) => {
-    setDismissedInitialPlay(true);
-    setViewerItemId(id);
-  };
-
-  const closeViewer = () => {
-    setDismissedInitialPlay(true);
-    setViewerItemId(null);
-  };
 
   const stats = useMemo(() => {
     let readyCount = 0;
@@ -309,23 +288,6 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
     sortBy,
   ]);
 
-  const playableQueue = useMemo(
-    () => filteredItems.filter(isPlayableDownload),
-    [filteredItems],
-  );
-
-  const viewerItem = useMemo(
-    () =>
-      effectiveViewerItemId
-        ? (allItems.find((item) => item.id === effectiveViewerItemId) ?? null)
-        : null,
-    [effectiveViewerItemId, allItems],
-  );
-
-  const viewerIndex = viewerItem
-    ? playableQueue.findIndex((item) => item.id === viewerItem.id)
-    : -1;
-
   const activeFilterCount =
     (statusFilter !== "all" ? 1 : 0) +
     (mediaTypeFilter !== "all" ? 1 : 0) +
@@ -363,7 +325,6 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
   const handleDelete = async (item: DownloadRecord) => {
     try {
       await remove(item.id);
-      if (effectiveViewerItemId === item.id) closeViewer();
       toast.success(`Deleted “${item.title}”`);
     } catch (err) {
       toast.error(
@@ -413,11 +374,16 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
         <DropdownMenuContent align="end" className="w-48">
           {playable && (
             <>
-              <DropdownMenuItem onSelect={() => openViewer(item.id)}>
-                <Play className="size-3.5" />
-                {isAudioFormat(item.format, item.fileName)
-                  ? "Listen inline"
-                  : "Watch inline"}
+              <DropdownMenuItem asChild>
+                <Link
+                  href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                  transitionTypes={["nav-forward"]}
+                >
+                  <Play className="size-3.5" />
+                  {isAudioFormat(item.format, item.fileName)
+                    ? "Listen in player"
+                    : "Watch in player"}
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void handleSave(item)}>
                 <Download className="size-3.5" />
@@ -494,7 +460,20 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
     !historyLoaded && (loading || historyLoading) && allItems.length === 0;
 
   return (
-    <div className="space-y-6">
+    <ViewTransition
+      enter={{
+        "nav-forward": "nav-forward",
+        "nav-back": "nav-back",
+        default: "none",
+      }}
+      exit={{
+        "nav-forward": "nav-forward",
+        "nav-back": "nav-back",
+        default: "none",
+      }}
+      default="none"
+    >
+      <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5">
@@ -528,19 +507,29 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={historyLoading}
-          onClick={() => void loadAll()}
-          className="w-fit gap-1.5"
-        >
-          <RefreshCw
-            className={cn("size-3.5", historyLoading && "animate-spin")}
-          />
-          {historyLoading ? "Syncing…" : "Refresh"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {stats.readyCount > 0 && (
+            <Button asChild size="sm" className="w-fit gap-1.5">
+              <Link href="/files/videos" transitionTypes={["nav-forward"]}>
+                <Play className="size-3.5 fill-current" />
+                Open player
+              </Link>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={historyLoading}
+            onClick={() => void loadAll()}
+            className="w-fit gap-1.5"
+          >
+            <RefreshCw
+              className={cn("size-3.5", historyLoading && "animate-spin")}
+            />
+            {historyLoading ? "Syncing…" : "Refresh"}
+          </Button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -1025,86 +1014,97 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
                 key={item.id}
                 className="group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm transition-colors hover:border-indigo-500/40"
               >
-                {/* Preview header */}
-                <button
-                  type="button"
-                  disabled={!playable}
-                  onClick={() => playable && openViewer(item.id)}
-                  className={cn(
+                {/* Preview header (shared-element morph target into /files/videos) */}
+                {(() => {
+                  const previewInner = (
+                    <>
+                      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(99,102,241,0.22),transparent_65%)]" />
+
+                      {/* Corner badges */}
+                      <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-zinc-100 backdrop-blur-sm">
+                          {item.format}
+                        </span>
+                        {item.resolution && (
+                          <span className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-sm">
+                            {item.resolution}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="absolute top-2.5 right-2.5">
+                        <DownloadStatusBadge
+                          status={item.fileMissing ? "FAILED" : item.status}
+                          label={
+                            item.fileMissing
+                              ? "Missing"
+                              : playable
+                                ? "Ready"
+                                : item.stageLabel || item.status
+                          }
+                        />
+                      </div>
+
+                      {/* Center media glyph / play control */}
+                      {playable ? (
+                        <span className="relative z-10 flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-lg backdrop-blur-md transition-transform duration-200 group-hover:scale-110 group-hover:bg-red-600/90">
+                          <Play className="ml-0.5 size-5 fill-current" />
+                        </span>
+                      ) : audio ? (
+                        <Music className="size-10 text-zinc-500" />
+                      ) : (
+                        <Film className="size-10 text-zinc-500" />
+                      )}
+
+                      {/* Bottom bar info */}
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-6 pb-2 text-[11px] text-zinc-200">
+                        <span className="truncate opacity-85">
+                          {item.engine || item.jobType}
+                        </span>
+                        {!item.fileMissing && item.fileSize != null && (
+                          <span className="shrink-0 font-medium tabular-nums">
+                            {formatBytes(item.fileSize)}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  );
+
+                  const previewClass = cn(
                     "relative flex aspect-video w-full items-center justify-center overflow-hidden border-b text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     audio
                       ? "bg-linear-to-br from-slate-900 via-indigo-950/90 to-fuchsia-950/80"
                       : "bg-linear-to-br from-slate-950 via-zinc-900 to-indigo-950/85",
                     playable ? "cursor-pointer" : "cursor-default",
-                  )}
-                  aria-label={
-                    playable
-                      ? `${audio ? "Listen to" : "Watch"} ${item.title}`
-                      : item.title
-                  }
-                >
-                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(99,102,241,0.22),transparent_65%)]" />
+                  );
 
-                  {/* Corner badges */}
-                  <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-zinc-100 backdrop-blur-sm">
-                      {item.format}
-                    </span>
-                    {item.resolution && (
-                      <span className="rounded-md border border-white/15 bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur-sm">
-                        {item.resolution}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="absolute top-2.5 right-2.5">
-                    <DownloadStatusBadge
-                      status={item.fileMissing ? "FAILED" : item.status}
-                      label={
-                        item.fileMissing
-                          ? "Missing"
-                          : playable
-                            ? "Ready"
-                            : item.stageLabel || item.status
-                      }
-                    />
-                  </div>
-
-                  {/* Center media glyph / play control */}
-                  {playable ? (
-                    <span className="relative z-10 flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-lg backdrop-blur-md transition-transform duration-200 group-hover:scale-110 group-hover:bg-indigo-600/90">
-                      <Play className="ml-0.5 size-5 fill-current" />
-                    </span>
-                  ) : audio ? (
-                    <Music className="size-10 text-zinc-500" />
+                  return playable ? (
+                    <ViewTransition name={`media-${item.id}`} share="morph">
+                      <Link
+                        href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                        transitionTypes={["nav-forward"]}
+                        className={previewClass}
+                        aria-label={`${audio ? "Listen to" : "Watch"} ${item.title}`}
+                      >
+                        {previewInner}
+                      </Link>
+                    </ViewTransition>
                   ) : (
-                    <Film className="size-10 text-zinc-500" />
-                  )}
-
-                  {/* Bottom bar info */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-6 pb-2 text-[11px] text-zinc-200">
-                    <span className="truncate opacity-85">
-                      {item.engine || item.jobType}
-                    </span>
-                    {!item.fileMissing && item.fileSize != null && (
-                      <span className="shrink-0 font-medium tabular-nums">
-                        {formatBytes(item.fileSize)}
-                      </span>
-                    )}
-                  </div>
-                </button>
+                    <div className={previewClass}>{previewInner}</div>
+                  );
+                })()}
 
                 {/* Body */}
                 <div className="flex flex-1 flex-col gap-3 p-3.5">
                   <div className="min-w-0 flex-1 space-y-1">
                     {playable ? (
-                      <button
-                        type="button"
-                        onClick={() => openViewer(item.id)}
+                      <Link
+                        href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                        transitionTypes={["nav-forward"]}
                         className="line-clamp-2 text-left text-sm font-semibold transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 wrap-anywhere"
                       >
                         {item.title}
-                      </button>
+                      </Link>
                     ) : (
                       <p className="line-clamp-2 text-sm font-semibold wrap-anywhere">
                         {item.title}
@@ -1134,14 +1134,18 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
                     <div className="flex items-center gap-1">
                       {playable ? (
                         <Button
-                          type="button"
+                          asChild
                           size="sm"
                           variant="secondary"
-                          onClick={() => openViewer(item.id)}
                           className="h-7 gap-1.5 px-2.5 text-xs"
                         >
-                          <Play className="size-3 fill-current" />
-                          {audio ? "Listen" : "Watch"}
+                          <Link
+                            href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                            transitionTypes={["nav-forward"]}
+                          >
+                            <Play className="size-3 fill-current" />
+                            {audio ? "Listen" : "Watch"}
+                          </Link>
                         </Button>
                       ) : failed ? (
                         <Button
@@ -1237,45 +1241,50 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
                   key={item.id}
                   className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 px-3 py-3 sm:px-5 md:grid-cols-[auto_minmax(0,1fr)_10rem_5.5rem_auto]"
                 >
-                  {/* Thumbnail button */}
-                  <button
-                    type="button"
-                    disabled={!playable}
-                    onClick={() => playable && openViewer(item.id)}
-                    aria-label={
-                      playable
-                        ? `${audio ? "Listen to" : "Watch"} ${item.title}`
-                        : item.title
-                    }
-                    className={cn(
-                      "flex size-11 shrink-0 items-center justify-center rounded-lg border text-zinc-200 transition-colors",
-                      audio
-                        ? "border-fuchsia-500/30 bg-linear-to-br from-slate-900 to-fuchsia-950"
-                        : "border-indigo-500/30 bg-linear-to-br from-slate-900 to-indigo-950",
-                      playable
-                        ? "cursor-pointer hover:border-indigo-400"
-                        : "cursor-default opacity-60",
-                    )}
-                  >
-                    {playable ? (
-                      <Play className="ml-0.5 size-4 fill-current" />
-                    ) : audio ? (
-                      <Music className="size-4" />
-                    ) : (
-                      <Film className="size-4" />
-                    )}
-                  </button>
+                  {/* Thumbnail link (shared-element morph target into /files/videos) */}
+                  {playable ? (
+                    <ViewTransition name={`media-${item.id}`} share="morph">
+                      <Link
+                        href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                        transitionTypes={["nav-forward"]}
+                        aria-label={`${audio ? "Listen to" : "Watch"} ${item.title}`}
+                        className={cn(
+                          "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border text-zinc-200 transition-colors hover:border-red-400/70",
+                          audio
+                            ? "border-fuchsia-500/30 bg-linear-to-br from-slate-900 to-fuchsia-950"
+                            : "border-indigo-500/30 bg-linear-to-br from-slate-900 to-indigo-950",
+                        )}
+                      >
+                        <Play className="ml-0.5 size-4 fill-current" />
+                      </Link>
+                    </ViewTransition>
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex size-11 shrink-0 items-center justify-center rounded-lg border text-zinc-200 opacity-60",
+                        audio
+                          ? "border-fuchsia-500/30 bg-linear-to-br from-slate-900 to-fuchsia-950"
+                          : "border-indigo-500/30 bg-linear-to-br from-slate-900 to-indigo-950",
+                      )}
+                    >
+                      {audio ? (
+                        <Music className="size-4" />
+                      ) : (
+                        <Film className="size-4" />
+                      )}
+                    </div>
+                  )}
 
                   {/* Title & meta */}
                   <div className="min-w-0 space-y-0.5">
                     {playable ? (
-                      <button
-                        type="button"
-                        onClick={() => openViewer(item.id)}
+                      <Link
+                        href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                        transitionTypes={["nav-forward"]}
                         className="block max-w-full truncate text-left text-sm font-semibold transition-colors hover:text-indigo-600 dark:hover:text-indigo-400"
                       >
                         {item.title}
-                      </button>
+                      </Link>
                     ) : (
                       <p className="truncate text-sm font-semibold">
                         {item.title}
@@ -1335,14 +1344,18 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
-                              type="button"
+                              asChild
                               variant="ghost"
                               size="icon-sm"
-                              onClick={() => openViewer(item.id)}
                               aria-label={`${audio ? "Listen to" : "Watch"} ${item.title}`}
                               className="text-indigo-600 hover:bg-indigo-500/10 hover:text-indigo-700 dark:text-indigo-400"
                             >
-                              <Play className="size-3.5 fill-current" />
+                              <Link
+                                href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                                transitionTypes={["nav-forward"]}
+                              >
+                                <Play className="size-3.5 fill-current" />
+                              </Link>
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>
@@ -1428,33 +1441,6 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
         </div>
       )}
 
-      {/* Inline Media Viewer */}
-      <MediaViewerDialog
-        item={viewerItem}
-        open={Boolean(viewerItem)}
-        onOpenChange={(open) => {
-          if (!open) closeViewer();
-        }}
-        onDownload={(item) => void handleSave(item)}
-        onRename={(item) => setRenameTarget(item)}
-        onDelete={handleDelete}
-        hasPrev={viewerIndex > 0}
-        hasNext={viewerIndex >= 0 && viewerIndex < playableQueue.length - 1}
-        onPrev={() => {
-          if (viewerIndex > 0) openViewer(playableQueue[viewerIndex - 1].id);
-        }}
-        onNext={() => {
-          if (viewerIndex >= 0 && viewerIndex < playableQueue.length - 1) {
-            openViewer(playableQueue[viewerIndex + 1].id);
-          }
-        }}
-        positionLabel={
-          viewerIndex >= 0
-            ? `${viewerIndex + 1} / ${playableQueue.length}`
-            : undefined
-        }
-      />
-
       {/* Rename Dialog */}
       <RenameDialog
         item={renameTarget}
@@ -1503,6 +1489,7 @@ export function FilesLibrary({ initialPlayId }: { initialPlayId?: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+      </div>
+    </ViewTransition>
   );
 }

@@ -736,7 +736,8 @@ export function DownloadsList({
                                       className="text-indigo-600 hover:bg-indigo-500/10 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
                                     >
                                       <Link
-                                        href={`/files?play=${encodeURIComponent(item.id)}`}
+                                        href={`/files/videos?id=${encodeURIComponent(item.id)}`}
+                                        transitionTypes={["nav-forward"]}
                                       >
                                         <Play className="size-3.5 fill-current" />
                                       </Link>

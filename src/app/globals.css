@@ -248,3 +248,136 @@ nav::-webkit-scrollbar-thumb,
   border: 1px solid color-mix(in oklch, var(--foreground) 18%, transparent);
   background: color-mix(in oklch, var(--background) 80%, transparent);
 }
+
+
+/* Hide scrollbar visually while preserving touch/wheel scrolling */
+.no-scrollbar,
+[data-lenis-prevent].no-scrollbar {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar,
+[data-lenis-prevent].no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* View Transitions between /files and /files/videos */
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+::view-transition-group(mobile-nav) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(mobile-nav) {
+  display: none;
+}
+::view-transition-new(mobile-nav) {
+  animation: none;
+}
+
+/* Shared-element morph (card thumbnail <-> watch player stage) */
+::view-transition-group(.morph) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 50;
+}
+::view-transition-image-pair(.morph) {
+  animation-name: vt-via-blur;
+}
+::view-transition-old(.morph),
+::view-transition-new(.morph) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  object-fit: cover;
+  overflow: hidden;
+}
+
+@keyframes vt-via-blur {
+  30% {
+    filter: blur(2.5px);
+  }
+}
+
+/* Directional slide transitions for forward/back route changes */
+::view-transition-old(.nav-forward) {
+  --vt-slide-offset: -44px;
+  animation:
+    160ms ease-in both vt-fade reverse,
+    360ms cubic-bezier(0.22, 1, 0.36, 1) both vt-slide reverse;
+}
+::view-transition-new(.nav-forward) {
+  --vt-slide-offset: 44px;
+  animation:
+    220ms ease-out 110ms both vt-fade,
+    360ms cubic-bezier(0.22, 1, 0.36, 1) both vt-slide;
+}
+
+::view-transition-old(.nav-back) {
+  --vt-slide-offset: 44px;
+  animation:
+    160ms ease-in both vt-fade reverse,
+    360ms cubic-bezier(0.22, 1, 0.36, 1) both vt-slide reverse;
+}
+::view-transition-new(.nav-back) {
+  --vt-slide-offset: -44px;
+  animation:
+    220ms ease-out 110ms both vt-fade,
+    360ms cubic-bezier(0.22, 1, 0.36, 1) both vt-slide;
+}
+
+/* Smooth crossfade when switching videos inside /files/videos */
+::view-transition-old(.video-switch) {
+  animation: 150ms ease-out both vt-fade reverse;
+}
+::view-transition-new(.video-switch) {
+  animation: 240ms ease-in 60ms both vt-fade;
+}
+
+@keyframes vt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vt-slide {
+  from {
+    translate: var(--vt-slide-offset);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}
+
+/* Ensure Video.js 10 watch player fills its responsive 16:9 YouTube frame */
+.yt-watch-player {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.yt-watch-player .media-skin {
+  width: 100%;
+  height: 100%;
+}

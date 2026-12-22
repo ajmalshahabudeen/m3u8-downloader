@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { FilesLibrary } from "@/components/files/files-library";
 
 export const metadata: Metadata = {
@@ -20,5 +21,9 @@ export default async function FilesPage({
         ? rawPlay[0]?.trim() || undefined
         : undefined;
 
-  return <FilesLibrary initialPlayId={initialPlayId} />;
+  if (initialPlayId) {
+    redirect(`/files/videos?id=${encodeURIComponent(initialPlayId)}`);
+  }
+
+  return <FilesLibrary />;
 }
