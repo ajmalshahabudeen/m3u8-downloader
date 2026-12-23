@@ -25,7 +25,9 @@ Next.js App Router routes, global layout, PWA manifest/icons, error boundaries, 
 
 ## API Route Handlers (`api/`)
 
-- `api/health/route.ts`: Lightweight `GET`/`HEAD` health probe (`no-store`) used by `connectivity-store.ts` to distinguish network offline from server unreachable (including when WebSockets are blocked by a proxy). Created for offline/server-unavailable detection.
+All API route handlers and `pwa-icon/[variant]/route.tsx` route action, validation, error, and lifecycle logs through root `logger.js` (`@logger`), matching `server.mjs`'s timestamped, color-coded terminal format (while `next.config.ts` sets `logging.incomingRequests: false` to avoid duplicate dev request lines).
+
+- `api/health/route.ts`: Lightweight `GET`/`HEAD` health probe (`no-store`) used by `connectivity-store.ts` to distinguish network offline from server unreachable (including when WebSockets are blocked by a proxy). Logged at `debug` level. Created for offline/server-unavailable detection.
 - `api/downloads/route.ts`, `api/downloads/[id]/route.ts`, `api/downloads/[id]/file/route.ts`: CRUD, full-history query (`?all=1`), retry, safe disk + DB rename (`action: "rename"`), physical file cleanup, and local MP4/media file streaming (`?inline=1` with 2 MiB capped HTTP `206` byte-range chunking, 64 KiB read streams, `ETag`/`Last-Modified`/`If-Range` evaluation, `X-Accel-Buffering: no`, and `request.signal` abort destruction alongside attachment downloads). Created for SQLite/Prisma job management.
 - `api/probe/route.ts`: HLS master playlist variant probing endpoint. Created for resolution selection.
 - `api/extract/route.ts`: Server-side Python/Playwright `.m3u8` stream extraction endpoint. Created for `/extract`.

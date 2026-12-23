@@ -17,17 +17,24 @@ from urllib.parse import urljoin
 import m3u8
 import requests
 
+from logger import format_duration, get_logger
 from stream_headers import browser_headers, explain_http_error
+
+_log = get_logger("PROBE")
 
 TIMEOUT = 20
 
 
 def die(msg: str, code: int = 1) -> NoReturn:
-    print(json.dumps({"error": explain_http_error(msg)}))
+    explained = explain_http_error(msg)
+    _log.error("Probe failed", err=explained)
+    print(json.dumps({"error": explained}))
     raise SystemExit(code)
 
 
 def fetch_text(url: str, referer: str | None = None) -> tuple[str, str]:
+    elapsed = _log.timer()
+    _log.info("Fetching HLS playlist", url=url, hasReferer=bool(referer))
     try:
         r = requests.get(
             url,
@@ -36,6 +43,14 @@ def fetch_text(url: str, referer: str | None = None) -> tuple[str, str]:
             allow_redirects=True,
         )
         r.raise_for_status()
+        if r.url != url:
+            _log.debug("Playlist redirected", finalUrl=r.url, status=r.status_code)
+        _log.debug(
+            "Fetched playlist response",
+            status=r.status_code,
+            bytes=len(r.content),
+            duration=format_duration(elapsed()),
+        )
         # Resolve relative playlists against the final URL after CDN redirects.
         return r.url, r.content.decode("utf-8-sig", errors="replace")
     except requests.Timeout:
@@ -85,6 +100,7 @@ def probe(url: str, referer: str | None = None) -> dict:
             variants = []
         if not variants:
             warnings.append("Master playlist found but no variants parsed.")
+            _log.warn("Master playlist had no parseable variants", url=resolved_url)
             return {
                 "url": url,
                 "isMaster": True,
@@ -100,6 +116,7 @@ def probe(url: str, referer: str | None = None) -> dict:
                 ],
                 "warnings": warnings,
             }
+        _log.ok("Parsed master HLS playlist", variants=len(variants), url=resolved_url)
         return {
             "url": url,
             "isMaster": True,
@@ -107,6 +124,7 @@ def probe(url: str, referer: str | None = None) -> dict:
             "warnings": warnings,
         }
 
+    _log.ok("Detected single-variant HLS stream", url=resolved_url)
     return {
         "url": url,
         "isMaster": False,

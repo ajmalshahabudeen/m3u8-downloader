@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createLogger } from "@logger";
 import { prisma } from "@/lib/prisma";
+
+const allVideoLog = createLogger("ALL-VIDEO");
+const cookiesLog = createLogger("COOKIES");
 
 const cwd = /* turbopackIgnore: true */ process.cwd();
 
@@ -26,6 +30,7 @@ export function cookiesDir() {
 
 /** Returns error message if rate-limited, else null. */
 export async function checkAllVideoRateLimits(): Promise<string | null> {
+  const maxConcurrent = maxAllVideoConcurrent();
   const concurrent = await prisma.download.count({
     where: {
       jobType: "all_video",
@@ -42,10 +47,15 @@ export async function checkAllVideoRateLimits(): Promise<string | null> {
       },
     },
   });
-  if (concurrent >= maxAllVideoConcurrent()) {
-    return `Too many active all-video jobs (max ${maxAllVideoConcurrent()}). Wait for some to finish.`;
+  if (concurrent >= maxConcurrent) {
+    allVideoLog.warn("Rate limit hit (concurrent jobs)", {
+      concurrent,
+      maxConcurrent,
+    });
+    return `Too many active all-video jobs (max ${maxConcurrent}). Wait for some to finish.`;
   }
 
+  const maxPerHour = maxAllVideoPerHour();
   const since = new Date(Date.now() - 60 * 60 * 1000);
   const lastHour = await prisma.download.count({
     where: {
@@ -53,8 +63,12 @@ export async function checkAllVideoRateLimits(): Promise<string | null> {
       createdAt: { gte: since },
     },
   });
-  if (lastHour >= maxAllVideoPerHour()) {
-    return `Hourly all-video limit reached (max ${maxAllVideoPerHour()}/hour). Try later.`;
+  if (lastHour >= maxPerHour) {
+    allVideoLog.warn("Rate limit hit (hourly cap)", {
+      lastHour,
+      maxPerHour,
+    });
+    return `Hourly all-video limit reached (max ${maxPerHour}/hour). Try later.`;
   }
   return null;
 }
@@ -74,9 +88,14 @@ export function saveCookiesFile(jobId: string, content: string): string {
     .split("\n")
     .filter((l) => l.trim() && !l.trim().startsWith("#"));
   if (!clean || dataLines.length === 0) {
+    cookiesLog.warn("Rejected invalid cookies.txt payload", { id: jobId });
     throw new Error("Empty or invalid Netscape cookies format");
   }
   const filePath = path.join(cookiesDir(), `${jobId}.txt`);
   fs.writeFileSync(filePath, clean, "utf8");
+  cookiesLog.info("Saved cookies.txt for job", {
+    id: jobId,
+    cookieLines: dataLines.length,
+  });
   return filePath;
 }

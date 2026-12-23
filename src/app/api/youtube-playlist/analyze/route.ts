@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { createLogger, formatDuration } from "@logger";
 import { parseJsonStdout, runPython } from "@/lib/python-runner";
 import { allVideoEnabled, normalizeCookiesContent } from "@/lib/all-video";
+
+const apiLog = createLogger("PLAYLIST");
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,16 +38,21 @@ export type YouTubePlaylistAnalyzeResult = {
 
 export async function POST(request: Request) {
   if (!allVideoEnabled()) {
+    apiLog.warn("Rejected POST /api/youtube-playlist/analyze (disabled)");
     return NextResponse.json(
       { error: "All-video downloader is disabled (ALL_VIDEO_ENABLED=0)" },
       { status: 403 },
     );
   }
 
+  const stopTimer = apiLog.timer();
   try {
     const body = await request.json();
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
+      apiLog.warn("POST /api/youtube-playlist/analyze validation failed", {
+        issues: parsed.error.issues.map((i) => i.path.join(".") || i.message),
+      });
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 },
@@ -62,6 +70,7 @@ export async function POST(request: Request) {
       args.push("--referer", parsed.data.referer.trim());
     }
 
+    const hasCookies = Boolean(parsed.data.cookies?.trim());
     let cookiePath: string | undefined;
     if (parsed.data.cookies?.trim()) {
       const fs = await import("node:fs");
@@ -76,6 +85,11 @@ export async function POST(request: Request) {
       args.push("--cookies", cookiePath);
     }
 
+    apiLog.info("Analyzing YouTube playlist", {
+      url: parsed.data.url,
+      cookies: hasCookies ? "temp" : "none",
+    });
+
     const { code, stdout, stderr } = await runPython(
       "all_video_download.py",
       args,
@@ -86,6 +100,7 @@ export async function POST(request: Request) {
       try {
         const fs = await import("node:fs");
         fs.unlinkSync(cookiePath);
+        apiLog.debug("Removed temp playlist analyze cookies file");
       } catch {
         /* ignore */
       }
@@ -95,25 +110,45 @@ export async function POST(request: Request) {
     try {
       result = parseJsonStdout<YouTubePlaylistAnalyzeResult>(stdout);
     } catch {
+      const detail = stderr.trim() || `Invalid JSON (exit ${code})`;
+      apiLog.error("Playlist analyze returned invalid JSON", {
+        url: parsed.data.url,
+        code,
+        duration: formatDuration(stopTimer()),
+        err: detail,
+      });
       return NextResponse.json(
-        {
-          error: "Playlist analysis failed",
-          detail: stderr.trim() || `Invalid JSON (exit ${code})`,
-        },
+        { error: "Playlist analysis failed", detail },
         { status: 500 },
       );
     }
 
     if (!result.ok) {
+      apiLog.warn("Playlist analyze failed", {
+        url: parsed.data.url,
+        duration: formatDuration(stopTimer()),
+        err: result.error,
+      });
       return NextResponse.json(
         { error: result.error || "Failed to analyze playlist" },
         { status: 400 },
       );
     }
 
+    apiLog.ok("Playlist analyze complete", {
+      title: result.title,
+      uploader: result.uploader || undefined,
+      videos: result.playlistCount ?? result.videos?.length ?? 0,
+      duration: formatDuration(stopTimer()),
+    });
+
     return NextResponse.json({ result });
   } catch (error) {
-    console.error("POST /api/youtube-playlist/analyze", error);
+    apiLog.error(
+      "POST /api/youtube-playlist/analyze failed",
+      { duration: formatDuration(stopTimer()) },
+      error,
+    );
     return NextResponse.json(
       {
         error: "Playlist analysis failed",

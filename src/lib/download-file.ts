@@ -1,5 +1,8 @@
 import { stat } from "node:fs/promises";
+import { createLogger } from "@logger";
 import { serializeDownload } from "@/types/download";
+
+const fileLog = createLogger("FILE");
 
 type Download = Parameters<typeof serializeDownload>[0];
 
@@ -7,11 +10,30 @@ type Download = Parameters<typeof serializeDownload>[0];
 // offer a new source download for a confirmed missing or empty file.
 export async function isFileMissing(download: Download) {
   if (download.status !== "COMPLETED") return false;
-  if (!download.filePath) return true;
+  if (!download.filePath) {
+    fileLog.debug("Completed download has no recorded filePath", {
+      id: download.id,
+    });
+    return true;
+  }
   try {
-    return (await stat(download.filePath)).size === 0;
+    const empty = (await stat(download.filePath)).size === 0;
+    if (empty) {
+      fileLog.warn("Completed download file is empty on disk", {
+        id: download.id,
+        fileName: download.fileName,
+      });
+    }
+    return empty;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
+    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    if (missing) {
+      fileLog.debug("Completed download file missing on disk", {
+        id: download.id,
+        fileName: download.fileName,
+      });
+    }
+    return missing;
   }
 }
 

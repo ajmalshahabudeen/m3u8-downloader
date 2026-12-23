@@ -11,6 +11,9 @@ const buildCpus =
 
 const nextConfig: NextConfig = {
   ...(basePath ? { basePath } : {}),
+  logging: {
+    incomingRequests: false,
+  },
   experimental: {
     viewTransition: true,
     ...(buildCpus ? { cpus: buildCpus } : {}),

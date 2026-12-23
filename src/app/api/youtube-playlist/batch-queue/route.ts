@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { createLogger } from "@logger";
 import { prisma } from "@/lib/prisma";
 import { enqueueDownloads } from "@/lib/download-worker";
 import {
@@ -9,6 +10,8 @@ import {
 } from "@/lib/all-video";
 import { outputFormatSchema } from "@/lib/validations";
 import { serializeDownload } from "@/types/download";
+
+const apiLog = createLogger("PLAYLIST");
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +36,7 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
   if (!allVideoEnabled()) {
+    apiLog.warn("Rejected POST /api/youtube-playlist/batch-queue (disabled)");
     return NextResponse.json(
       { error: "All-video downloader is disabled (ALL_VIDEO_ENABLED=0)" },
       { status: 403 },
@@ -42,12 +46,18 @@ export async function POST(request: Request) {
   try {
     const limitErr = await checkAllVideoRateLimits();
     if (limitErr) {
+      apiLog.warn("Rejected POST /api/youtube-playlist/batch-queue (rate limited)", {
+        err: limitErr,
+      });
       return NextResponse.json({ error: limitErr }, { status: 429 });
     }
 
     const body = await request.json();
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
+      apiLog.warn("POST /api/youtube-playlist/batch-queue validation failed", {
+        issues: parsed.error.issues.map((i) => i.path.join(".") || i.message),
+      });
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 },
@@ -55,6 +65,7 @@ export async function POST(request: Request) {
     }
 
     const createdDownloads = [];
+    let cookieErrors = 0;
 
     for (const item of parsed.data.items) {
       const title = (item.title || "").trim() || "YouTube Video Download";
@@ -84,13 +95,24 @@ export async function POST(request: Request) {
             data: { cookiePath },
           });
           created.cookiePath = cookiePath;
-        } catch {
-          /* ignore cookie save errors per video */
+        } catch (e) {
+          cookieErrors += 1;
+          apiLog.warn("Skipped invalid cookie file for playlist video", {
+            id: created.id,
+            err: e instanceof Error ? e.message : String(e),
+          });
         }
       }
 
       createdDownloads.push(serializeDownload(created));
     }
+
+    apiLog.ok("Batch queued playlist videos", {
+      count: createdDownloads.length,
+      ids: createdDownloads.map((d) => d.id),
+      cookies: parsed.data.cookies?.trim() ? "present" : "none",
+      cookieErrors: cookieErrors || undefined,
+    });
 
     enqueueDownloads();
 
@@ -103,7 +125,7 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
-    console.error("POST /api/youtube-playlist/batch-queue", error);
+    apiLog.error("POST /api/youtube-playlist/batch-queue failed", undefined, error);
     const message =
       error instanceof Error ? error.message : "Failed to queue playlist downloads";
     return NextResponse.json(

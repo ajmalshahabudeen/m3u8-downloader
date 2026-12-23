@@ -27,7 +27,20 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from classify_media import classify
+from logger import (
+    format_bytes,
+    format_duration,
+    forward_if_log_line,
+    get_logger,
+    make_ytdlp_logger,
+)
 from stream_headers import browser_headers, explain_http_error
+
+_log = get_logger("ALL-VIDEO")
+_ytdlp_log = get_logger("YTDLP")
+_direct_log = get_logger("DIRECT")
+_playlist_log = get_logger("PLAYLIST")
+_last_logged_progress = -10
 
 # Limits (env overridable)
 MAX_FILE_BYTES = int(os.environ.get("ALL_VIDEO_MAX_FILE_BYTES", str(8 * 1024**3)))  # 8 GiB
@@ -38,15 +51,22 @@ HLS_EXT_RE = re.compile(r"\.m3u8(\?|$)", re.I)
 
 def emit_stage(code: str, label: str) -> None:
     print(f"STAGE {code} {label}", file=sys.stderr, flush=True)
+    _log.stage(label, stage=code)
 
 
 def emit_progress(n: int) -> None:
+    global _last_logged_progress
     n = max(0, min(100, int(n)))
     print(f"PROGRESS {n}", file=sys.stderr, flush=True)
+    if n >= _last_logged_progress + 10 or n >= 99:
+        _last_logged_progress = n
+        _log.prog(f"Progress {n}%")
 
 
 def die_result(error: str, code: int = 1, **extra: Any) -> None:
-    payload = {"ok": False, "error": explain_http_error(error), **extra}
+    explained = explain_http_error(error)
+    _log.error("All-video action failed", err=explained, **{k: v for k, v in extra.items() if k != "error"})
+    payload = {"ok": False, "error": explained, **extra}
     print(json.dumps(payload, ensure_ascii=False))
     raise SystemExit(code)
 
@@ -56,6 +76,7 @@ def ensure_cookie_header(cookie_path: str | None) -> str | None:
         return None
     p = Path(cookie_path)
     if not p.is_file():
+        _log.warn("Cookie file path not found; proceeding without cookies")
         return None
     try:
         content = p.read_text(encoding="utf-8", errors="ignore")
@@ -63,8 +84,9 @@ def ensure_cookie_header(cookie_path: str | None) -> str | None:
         if clean and not clean.startswith("# Netscape"):
             clean = "# Netscape HTTP Cookie File\n" + clean
             p.write_text(clean, encoding="utf-8")
-    except Exception:
-        pass
+            _log.debug("Prepended Netscape header to cookies file")
+    except Exception as exc:
+        _log.warn("Could not normalize cookie file header", err=exc)
     return str(p)
 
 
@@ -146,6 +168,7 @@ def ytdlp_options(url: str, cookie_path: str | None, referer: str | None) -> dic
     opts: dict[str, Any] = {
         "quiet": True,
         "noprogress": True,
+        "logger": make_ytdlp_logger("YTDLP"),
         "js_runtimes": {"node": {}},
         "http_headers": browser_headers(url, referer=referer),
         "socket_timeout": 30,
@@ -191,6 +214,8 @@ def _progress_hook_factory():
 def run_ytdlp_analyze(url: str, cookie_path: str | None, referer: str | None) -> dict[str, Any]:
     import yt_dlp
 
+    elapsed = _ytdlp_log.timer()
+    _ytdlp_log.info("Analyzing media metadata", url=url, cookies="present" if cookie_path else "none")
     opts: dict[str, Any] = {
         **ytdlp_options(url, cookie_path, referer),
         "no_warnings": True,
@@ -209,11 +234,19 @@ def run_ytdlp_analyze(url: str, cookie_path: str | None, referer: str | None) ->
     if info.get("_type") == "playlist":
         entries = info.get("entries") or []
         formats_out = []
+        count = info.get("playlist_count") or len(list(entries))
+        _ytdlp_log.ok(
+            "Detected playlist metadata",
+            title=info.get("title") or "Playlist",
+            count=count,
+            extractor=info.get("extractor") or info.get("ie_key"),
+            duration=format_duration(elapsed()),
+        )
         return {
             "ok": True,
             "engine": "ytdlp",
             "isPlaylist": True,
-            "playlistCount": info.get("playlist_count") or len(list(entries)),
+            "playlistCount": count,
             "title": info.get("title") or "Playlist",
             "extractor": info.get("extractor") or info.get("ie_key"),
             "thumbnail": info.get("thumbnail"),
@@ -251,6 +284,14 @@ def run_ytdlp_analyze(url: str, cookie_path: str | None, referer: str | None) ->
     # sort: height desc
     formats.sort(key=lambda x: (x.get("height") or 0, x.get("tbr") or 0), reverse=True)
 
+    _ytdlp_log.ok(
+        "Analyze metadata extracted",
+        title=info.get("title") or "video",
+        extractor=info.get("extractor") or info.get("ie_key"),
+        formats=len(formats),
+        duration=format_duration(elapsed()),
+    )
+
     return {
         "ok": True,
         "engine": "ytdlp",
@@ -268,6 +309,12 @@ def run_ytdlp_analyze(url: str, cookie_path: str | None, referer: str | None) ->
 def run_ytdlp_playlist_analyze(url: str, cookie_path: str | None, referer: str | None) -> dict[str, Any]:
     import yt_dlp
 
+    elapsed = _playlist_log.timer()
+    _playlist_log.info(
+        "Flat-extracting playlist",
+        url=url,
+        cookies="present" if cookie_path else "none",
+    )
     opts: dict[str, Any] = {
         **ytdlp_options(url, cookie_path, referer),
         "no_warnings": True,
@@ -323,6 +370,14 @@ def run_ytdlp_playlist_analyze(url: str, cookie_path: str | None, referer: str |
                 "thumbnail": thumbnail,
             }
         )
+
+    _playlist_log.ok(
+        "Playlist flat-extraction complete",
+        title=title,
+        uploader=uploader or None,
+        videos=len(videos),
+        duration=format_duration(elapsed()),
+    )
 
     return {
         "ok": True,
@@ -383,6 +438,14 @@ def run_ytdlp_download(
 
     emit_stage("probing", "Extracting media info (yt-dlp)")
     emit_progress(2)
+    _ytdlp_log.info(
+        "Starting yt-dlp download",
+        url=url,
+        format=ytdlp_format,
+        mergeFormat=merge_format,
+        playlist=playlist,
+        cookies="present" if cookie_path else "none",
+    )
 
     start = time.time()
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -449,12 +512,20 @@ def run_ytdlp_download(
     # Only the worker should publish completion, together with the final path.
     emit_stage("finalizing", "Finalizing file")
     emit_progress(99)
+    final_size = final.stat().st_size
+    _ytdlp_log.ok(
+        "yt-dlp download complete",
+        fileName=final.name,
+        size=format_bytes(final_size),
+        extractor=extractor,
+        duration=format_duration(time.time() - start),
+    )
     return {
         "ok": True,
         "tool": "ytdlp",
         "engine": "ytdlp",
         "output": str(final),
-        "fileSize": final.stat().st_size,
+        "fileSize": final_size,
         "format": final.suffix.lstrip("."),
         "title": sanitize_title(str(title)),
         "extractor": extractor,
@@ -463,6 +534,8 @@ def run_ytdlp_download(
 
 def run_direct_download(url: str, output_path: str, referer: str | None, timeout_s: int) -> dict[str, Any]:
     emit_stage("downloading", "Downloading file")
+    elapsed = _direct_log.timer()
+    _direct_log.info("Starting direct HTTP download", url=url, output=Path(output_path).name)
     headers = browser_headers(url, referer=referer)
     req = Request(url, headers=headers, method="GET")
     out = Path(output_path)
@@ -470,6 +543,7 @@ def run_direct_download(url: str, output_path: str, referer: str | None, timeout
     downloaded = 0
     with urlopen(req, timeout=min(60, timeout_s)) as resp, open(out, "wb") as f:
         total = int(resp.headers.get("Content-Length") or 0)
+        _direct_log.debug("Direct HTTP response open", total=format_bytes(total) if total else "unknown")
         while True:
             chunk = resp.read(1024 * 256)
             if not chunk:
@@ -486,12 +560,19 @@ def run_direct_download(url: str, output_path: str, referer: str | None, timeout
         raise RuntimeError("Direct download produced empty file")
     emit_stage("finalizing", "Finalizing file")
     emit_progress(99)
+    final_size = out.stat().st_size
+    _direct_log.ok(
+        "Direct HTTP download complete",
+        fileName=out.name,
+        size=format_bytes(final_size),
+        duration=format_duration(elapsed()),
+    )
     return {
         "ok": True,
         "tool": "direct",
         "engine": "direct",
         "output": str(out),
-        "fileSize": out.stat().st_size,
+        "fileSize": final_size,
         "format": out.suffix.lstrip(".") or "bin",
     }
 
@@ -522,6 +603,7 @@ def run_ffmpeg_download(
     if referer:
         cmd.extend(["--referer", referer])
     emit_stage("downloading", "HLS download (ffmpeg)")
+    _log.info("Delegating download to download_stream.py", url=url, format=fmt)
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -535,7 +617,8 @@ def run_ffmpeg_download(
         line = line.rstrip("\n")
         if line.startswith("STAGE ") or line.startswith("PROGRESS "):
             print(line, file=sys.stderr, flush=True)
-        # else ignore noisy ffmpeg
+        else:
+            forward_if_log_line(line)
     out = proc.stdout.read()
     stdout_chunks.append(out)
     code = proc.wait(timeout=timeout_s + 60)
@@ -556,6 +639,7 @@ def try_extract_hls(url: str) -> str | None:
     script = Path(__file__).resolve().parent / "extract_stream.py"
     cmd = [sys.executable, str(script), "--url", url, "--deep"]
     emit_stage("extracting", "Scanning page for streams")
+    _log.info("Trying extract_stream.py fallback", url=url)
     try:
         proc = subprocess.run(
             cmd,
@@ -564,12 +648,20 @@ def try_extract_hls(url: str) -> str | None:
             timeout=150,
             stdin=subprocess.DEVNULL,
         )
+        for ln in (proc.stderr or "").splitlines():
+            forward_if_log_line(ln)
         text = (proc.stdout or "").strip()
         if not text:
             return None
         data = json.loads(text.splitlines()[-1])
-        return data.get("m3u8Url") or None
-    except Exception:
+        found = data.get("m3u8Url") or None
+        if found:
+            _log.ok("extract_stream.py discovered HLS stream", url=found)
+        else:
+            _log.warn("extract_stream.py found no HLS stream", url=url)
+        return found
+    except Exception as exc:
+        _log.warn("extract_stream.py fallback failed", url=url, err=exc)
         return None
 
 
@@ -590,6 +682,12 @@ def analyze(url: str, cookie_path: str | None, referer: str | None, use_ai: bool
     }
 
     if decision.get("blocked") or not decision.get("ok"):
+        _log.warn(
+            "Analyze blocked by classifier",
+            url=url,
+            errorCode=decision.get("error_code") or "blocked",
+            reason=decision.get("reason"),
+        )
         result["ok"] = False
         result["error"] = decision.get("reason")
         result["error_code"] = decision.get("error_code") or "blocked"
@@ -608,13 +706,25 @@ def analyze(url: str, cookie_path: str | None, referer: str | None, use_ai: bool
         except Exception as e:  # noqa: BLE001
             mapped = map_ytdlp_error(str(e))
             if engine == "ytdlp":
+                _log.warn(
+                    "yt-dlp analyze failed",
+                    url=url,
+                    errorCode=mapped["error_code"],
+                    err=mapped["error"],
+                )
                 result["ok"] = False
                 result["error"] = mapped["error"]
                 result["error_code"] = mapped["error_code"]
                 return result
+            _log.warn(
+                "yt-dlp analyze failed in auto mode; trying fallback",
+                errorCode=mapped["error_code"],
+                err=mapped["error"],
+            )
             result["warnings"].append(f"yt-dlp analyze failed: {mapped['error']}")
 
     if engine == "ffmpeg" or HLS_EXT_RE.search(url):
+        _log.ok("Analyze resolved direct HLS stream", engine="ffmpeg", url=url)
         result["engine"] = "ffmpeg"
         result["title"] = "HLS stream"
         result["formats"] = [
@@ -623,6 +733,7 @@ def analyze(url: str, cookie_path: str | None, referer: str | None, use_ai: bool
         return result
 
     if engine == "direct":
+        _log.ok("Analyze resolved direct media file", engine="direct", url=url)
         result["engine"] = "direct"
         result["title"] = Path(urlparse(url).path).name or "media"
         result["formats"] = [
@@ -633,6 +744,7 @@ def analyze(url: str, cookie_path: str | None, referer: str | None, use_ai: bool
     # auto fallback: try page extract
     m3u8 = try_extract_hls(url)
     if m3u8:
+        _log.ok("Analyze resolved extracted HLS stream", engine="extract_hls", resolvedUrl=m3u8)
         result["engine"] = "extract_hls"
         result["title"] = "Extracted stream"
         result["resolvedUrl"] = m3u8
@@ -641,6 +753,7 @@ def analyze(url: str, cookie_path: str | None, referer: str | None, use_ai: bool
         ]
         return result
 
+    _log.warn("Analyze found no downloadable stream", url=url, errorCode="unsupported")
     result["ok"] = False
     result["error"] = "Could not find a public downloadable stream at this URL"
     result["error_code"] = "unsupported"
@@ -693,6 +806,11 @@ def download(
             if chosen == "ytdlp":
                 die_result(mapped["error"], error_code=mapped["error_code"])
             # auto: fall through
+            _log.warn(
+                "yt-dlp failed in auto mode; trying fallback engines",
+                errorCode=mapped["error_code"],
+                err=mapped["error"],
+            )
             emit_stage("extracting", "yt-dlp failed — trying other engines")
 
     media_url = url
@@ -711,6 +829,7 @@ def download(
         except Exception as e:  # noqa: BLE001
             if chosen == "direct":
                 die_result(str(e), error_code="download_failed")
+            _log.warn("Direct download failed in auto mode; trying ffmpeg fallback", err=e)
 
     if chosen in ("ffmpeg", "extract_hls", "auto") or HLS_EXT_RE.search(media_url):
         try:
@@ -740,6 +859,14 @@ def main() -> None:
     url = args.url.strip()
     cookie_path = args.cookies.strip() or None
     referer = args.referer.strip() or None
+    _log.info(
+        f"all_video_download.py started (mode={args.mode})",
+        url=url,
+        engine=args.engine if args.mode == "download" else None,
+        format=args.format if args.mode == "download" else None,
+        quality=args.quality if args.mode == "download" else None,
+        cookies="present" if cookie_path else "none",
+    )
 
     if args.mode == "playlist_analyze":
         try:

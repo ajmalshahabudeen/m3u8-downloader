@@ -1,4 +1,7 @@
+import { createLogger, formatDuration } from "@logger";
 import { parseJsonStdout, runPython } from "@/lib/python-runner";
+
+const queueLog = createLogger("QUEUE");
 
 export type EnqueueDownloadResult =
   | {
@@ -18,8 +21,16 @@ export async function enqueueDownloadJobs(
 ): Promise<EnqueueDownloadResult> {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (list.length === 0) {
+    queueLog.warn("enqueueDownloadJobs called with no IDs", { kind });
     return { ok: false, error: "No download ids" };
   }
+
+  const stopTimer = queueLog.timer();
+  queueLog.info("Dispatching job(s) to Celery", {
+    kind,
+    count: list.length,
+    ids: list,
+  });
 
   const args = [
     "--type",
@@ -35,24 +46,44 @@ export async function enqueueDownloadJobs(
     try {
       payload = parseJsonStdout(stdout);
     } catch {
-      return {
-        ok: false,
-        error:
-          stderr.trim() ||
-          `enqueue_job.py invalid JSON (exit ${code})`,
-      };
+      const errMsg =
+        stderr.trim() || `enqueue_job.py invalid JSON (exit ${code})`;
+      queueLog.error("Failed parsing enqueue_job.py response", {
+        kind,
+        code,
+        duration: formatDuration(stopTimer()),
+        err: errMsg,
+      });
+      return { ok: false, error: errMsg };
     }
     if (!payload.ok) {
+      queueLog.warn("Celery enqueue rejected", {
+        kind,
+        duration: formatDuration(stopTimer()),
+        err: payload.error || "enqueue failed",
+      });
       return { ok: false, error: payload.error || "enqueue failed" };
     }
+    const tasks = (payload as { tasks: { downloadId: string; taskId: string }[] })
+      .tasks;
+    queueLog.ok("Celery accepted job(s)", {
+      kind,
+      count: tasks.length,
+      duration: formatDuration(stopTimer()),
+      tasks: tasks.map((t) => `${t.downloadId}:${t.taskId.slice(0, 8)}`),
+    });
     return {
       ok: true,
       type: kind,
-      tasks: (payload as { tasks: { downloadId: string; taskId: string }[] })
-        .tasks,
+      tasks,
       backend: "celery",
     };
   } catch (error) {
+    queueLog.error(
+      "Celery enqueue threw error",
+      { kind, duration: formatDuration(stopTimer()) },
+      error,
+    );
     return {
       ok: false,
       error: error instanceof Error ? error.message : String(error),
@@ -61,13 +92,15 @@ export async function enqueueDownloadJobs(
 }
 
 export async function enqueueRequeuePending(): Promise<void> {
+  queueLog.info("Requesting Celery requeue-pending sweep");
   try {
     await runPython(
       "enqueue_job.py",
       ["--type", "requeue-pending"],
       { timeoutMs: 15_000 },
     );
+    queueLog.ok("requeue-pending task dispatched");
   } catch (error) {
-    console.warn("[queue] requeue-pending failed", error);
+    queueLog.warn("requeue-pending failed", undefined, error);
   }
 }

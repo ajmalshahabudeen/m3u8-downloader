@@ -1,5 +1,8 @@
+import { createLogger, formatDuration } from "@logger";
 import type { ExtractResult } from "@/types/extract";
 import { parseJsonStdout, runPython } from "@/lib/python-runner";
+
+const extractLog = createLogger("EXTRACT");
 
 export type { ExtractResult };
 
@@ -30,6 +33,13 @@ export async function extractStreamFromUrl(
 
   // Browser scrape can take a while (includes TLS retries)
   const timeoutMs = options.noBrowser ? 90_000 : 150_000;
+  const stopTimer = extractLog.timer();
+
+  extractLog.info("Extracting stream URL", {
+    url,
+    deep,
+    noBrowser: Boolean(options.noBrowser),
+  });
 
   const { code, stdout, stderr } = await runPython(
     "extract_stream.py",
@@ -41,13 +51,23 @@ export async function extractStreamFromUrl(
   try {
     payload = parseJsonStdout<PythonExtractPayload>(stdout);
   } catch {
-    throw new Error(
-      stderr.trim() ||
-        `extract_stream.py returned invalid JSON (exit ${code})`,
-    );
+    const errMsg =
+      stderr.trim() || `extract_stream.py returned invalid JSON (exit ${code})`;
+    extractLog.error("Stream extraction failed (invalid output)", {
+      url,
+      code,
+      duration: formatDuration(stopTimer()),
+      err: errMsg,
+    });
+    throw new Error(errMsg);
   }
 
   if (payload.error) {
+    extractLog.warn("Stream extraction returned error", {
+      url,
+      duration: formatDuration(stopTimer()),
+      err: payload.error,
+    });
     throw new Error(payload.error);
   }
 
@@ -55,7 +75,7 @@ export async function extractStreamFromUrl(
     throw new Error(payload.error || `extract_stream.py exited with ${code}`);
   }
 
-  return {
+  const result: ExtractResult = {
     pageUrl: payload.pageUrl,
     title: payload.title ?? null,
     m3u8Url: payload.m3u8Url ?? null,
@@ -64,4 +84,17 @@ export async function extractStreamFromUrl(
     warnings: Array.isArray(payload.warnings) ? payload.warnings : [],
     method: payload.method ?? null,
   };
+
+  extractLog.ok("Stream extraction finished", {
+    url,
+    source: result.source,
+    method: result.method,
+    found: Boolean(result.m3u8Url),
+    candidates: result.candidates.length,
+    title: result.title,
+    warnings: result.warnings.length,
+    duration: formatDuration(stopTimer()),
+  });
+
+  return result;
 }

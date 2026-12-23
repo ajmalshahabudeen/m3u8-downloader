@@ -23,6 +23,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from logger import format_bytes, format_duration, get_logger
 from stream_headers import (
     DEFAULT_UA,
     browser_headers,
@@ -30,6 +31,11 @@ from stream_headers import (
     ffmpeg_header_args,
     origin_from_url,
 )
+
+_log = get_logger("DOWNLOAD")
+_ffmpeg_log = get_logger("FFMPEG")
+_m3u8_log = get_logger("M3U8DL")
+_last_logged_progress = -10
 
 PROGRESS_RE = re.compile(r"(\d{1,3})%")
 TIME_RE = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -67,11 +73,16 @@ def find_downloadm3u8() -> str | None:
 
 def emit_stage(code: str, label: str) -> None:
     print(f"STAGE {code} {label}", file=sys.stderr, flush=True)
+    _log.stage(label, stage=code)
 
 
 def emit_progress(n: int) -> None:
+    global _last_logged_progress
     n = max(0, min(99, int(n)))
     print(f"PROGRESS {n}", file=sys.stderr, flush=True)
+    if n >= _last_logged_progress + 10 or n >= 97:
+        _last_logged_progress = n
+        _log.prog(f"Progress {n}%")
 
 
 def parse_progress(line: str, last: int, duration_s: float | None) -> tuple[int, float | None]:
@@ -102,6 +113,8 @@ def run_cmd(cmd: list[str], timeout: int, progress_base: int = 0, progress_span:
     duration_s: float | None = None
     tail: list[str] = []
     emit_progress(max(1, progress_base))
+    tool_log = _m3u8_log if "downloadm3u8" in Path(cmd[0]).name.lower() else _ffmpeg_log
+    tool_log.info("Launching tool", tool=Path(cmd[0]).name, timeout=f"{timeout}s")
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -116,6 +129,7 @@ def run_cmd(cmd: list[str], timeout: int, progress_base: int = 0, progress_span:
         for line in proc.stdout:
             if time.time() - start > timeout:
                 proc.kill()
+                tool_log.error("Tool timed out; killed process", timeout=f"{timeout}s")
                 raise TimeoutError(f"Timed out after {timeout}s")
             cleaned = line.rstrip()
             if cleaned:
@@ -130,9 +144,13 @@ def run_cmd(cmd: list[str], timeout: int, progress_base: int = 0, progress_span:
     except Exception:
         proc.kill()
         raise
+    elapsed = time.time() - start
     if code != 0:
         detail = " | ".join(tail[-8:]) if tail else "no output"
-        raise RuntimeError(explain_http_error(f"{cmd[0]} exited with code {code}: {detail}"))
+        explained = explain_http_error(f"{cmd[0]} exited with code {code}: {detail}")
+        tool_log.error("Tool exited with error", code=code, duration=format_duration(elapsed), err=explained)
+        raise RuntimeError(explained)
+    tool_log.ok("Tool finished", code=code, duration=format_duration(elapsed))
 
 
 def ffmpeg_copy_args(fmt: str) -> list[str]:
@@ -220,9 +238,10 @@ def download_ffmpeg(
 
     try:
         run_cmd(common + ffmpeg_copy_args(fmt) + [output], timeout, 5, 85)
-    except Exception:
+    except Exception as exc:
         if Path(output).exists():
             Path(output).unlink(missing_ok=True)
+        _ffmpeg_log.warn("Stream copy failed; retrying with re-encode", format=fmt, err=exc)
         emit_stage("converting", f"Re-encoding to {fmt.upper()}")
         run_cmd(common + ffmpeg_fallback_args(fmt) + [output], timeout, 10, 80)
 
@@ -290,9 +309,10 @@ def download_via_m3u8_then_convert(
         ]
         try:
             run_cmd(pack, max(60, timeout // 3), 75, 20)
-        except Exception:
+        except Exception as exc:
             if Path(output).exists():
                 Path(output).unlink(missing_ok=True)
+            _ffmpeg_log.warn("Packaging copy failed; retrying with re-encode", format=fmt, err=exc)
             pack = [
                 ffmpeg_bin,
                 "-nostdin",
@@ -342,6 +362,18 @@ def main() -> None:
     referer = (args.referer or "").strip() or None
     ffmpeg = find_ffmpeg()
     m3u8 = find_downloadm3u8()
+    elapsed = _log.timer()
+
+    _log.info(
+        "Starting HLS download",
+        url=args.url,
+        format=fmt,
+        prefer=args.prefer,
+        hasReferer=bool(referer),
+        ffmpegAvailable=bool(ffmpeg),
+        m3u8dlAvailable=bool(m3u8),
+        output=out.name,
+    )
 
     try:
         emit_stage("queued", "Starting")
@@ -354,6 +386,7 @@ def main() -> None:
                 m3u8, ffmpeg, args.url, str(out), fmt, args.timeout, referer
             )
         else:
+            _log.error("Neither ffmpeg nor downloadm3u8 is available")
             print(
                 json.dumps(
                     {
@@ -367,13 +400,22 @@ def main() -> None:
         if not out.exists() or out.stat().st_size <= 0:
             raise RuntimeError("Output file missing or empty")
 
+        file_size = out.stat().st_size
+        _log.ok(
+            "HLS download complete",
+            tool=tool,
+            fileName=out.name,
+            size=format_bytes(file_size),
+            format=fmt,
+            duration=format_duration(elapsed()),
+        )
         print(
             json.dumps(
                 {
                     "ok": True,
                     "tool": tool,
                     "output": str(out),
-                    "fileSize": out.stat().st_size,
+                    "fileSize": file_size,
                     "format": fmt,
                 }
             )
@@ -381,7 +423,15 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         if out.exists():
             out.unlink(missing_ok=True)
-        print(json.dumps({"ok": False, "error": explain_http_error(str(e))}))
+            _log.debug("Removed incomplete output file", fileName=out.name)
+        explained = explain_http_error(str(e))
+        _log.error(
+            "HLS download failed",
+            fileName=out.name,
+            duration=format_duration(elapsed()),
+            err=explained,
+        )
+        print(json.dumps({"ok": False, "error": explained}))
         raise SystemExit(1)
 
 

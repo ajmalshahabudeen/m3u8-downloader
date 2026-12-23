@@ -30,6 +30,11 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
+from logger import format_duration, get_logger
+
+_log = get_logger("EXTRACT")
+_browser_log = get_logger("BROWSER")
+
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -72,6 +77,7 @@ PLAY_SELECTORS = [
 
 
 def die(msg: str, code: int = 1) -> None:
+    _log.error("Extract aborted", err=msg)
     print(json.dumps({"error": msg}), file=sys.stdout)
     raise SystemExit(code)
 
@@ -260,6 +266,11 @@ def fetch_page_html(url: str) -> tuple[requests.Response | None, list[str]]:
     }
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
+            _log.debug(
+                "Fetching page HTML",
+                url=url,
+                attempt=f"{attempt}/{FETCH_ATTEMPTS}",
+            )
             res = requests.get(
                 url,
                 timeout=TIMEOUT,
@@ -268,30 +279,39 @@ def fetch_page_html(url: str) -> tuple[requests.Response | None, list[str]]:
             )
             # Retry transient HTTP statuses
             if res.status_code in (429, 502, 503, 504) and attempt < FETCH_ATTEMPTS:
-                warnings.append(
-                    f"Page returned HTTP {res.status_code}; retry {attempt}/{FETCH_ATTEMPTS}…"
-                )
+                msg = f"Page returned HTTP {res.status_code}; retry {attempt}/{FETCH_ATTEMPTS}…"
+                warnings.append(msg)
+                _log.warn(msg, url=url, status=res.status_code)
                 time.sleep(FETCH_BACKOFF_S[min(attempt - 1, len(FETCH_BACKOFF_S) - 1)])
                 continue
             res.raise_for_status()
             if attempt > 1:
                 warnings.append(f"Page fetch succeeded on attempt {attempt}/{FETCH_ATTEMPTS}.")
+                _log.ok(
+                    "Static HTML fetch recovered after retry",
+                    url=url,
+                    attempt=f"{attempt}/{FETCH_ATTEMPTS}",
+                )
+            else:
+                _log.debug("Static HTML fetched", url=res.url, status=res.status_code)
             return res, warnings
         except requests.Timeout as e:
             last_err = e
             if attempt < FETCH_ATTEMPTS:
-                warnings.append(
-                    f"Page timed out; retry {attempt}/{FETCH_ATTEMPTS}…"
-                )
+                msg = f"Page timed out; retry {attempt}/{FETCH_ATTEMPTS}…"
+                warnings.append(msg)
+                _log.warn(msg, url=url)
                 time.sleep(FETCH_BACKOFF_S[min(attempt - 1, len(FETCH_BACKOFF_S) - 1)])
                 continue
         except requests.RequestException as e:
             last_err = e
             if attempt < FETCH_ATTEMPTS and is_transient_network_error(e):
-                warnings.append(
+                msg = (
                     f"TLS/network glitch ({type(e).__name__}); "
                     f"retry {attempt}/{FETCH_ATTEMPTS}…"
                 )
+                warnings.append(msg)
+                _log.warn(msg, url=url)
                 time.sleep(FETCH_BACKOFF_S[min(attempt - 1, len(FETCH_BACKOFF_S) - 1)])
                 continue
             # Non-transient — stop early
@@ -300,16 +320,19 @@ def fetch_page_html(url: str) -> tuple[requests.Response | None, list[str]]:
         except Exception as e:  # noqa: BLE001
             last_err = e
             if attempt < FETCH_ATTEMPTS and is_transient_network_error(e):
-                warnings.append(
-                    f"Fetch error ({type(e).__name__}); retry {attempt}/{FETCH_ATTEMPTS}…"
+                msg = (
+                    f"Fetch error ({type(e).__name__}); "
+                    f"retry {attempt}/{FETCH_ATTEMPTS}…"
                 )
+                warnings.append(msg)
+                _log.warn(msg, url=url)
                 time.sleep(FETCH_BACKOFF_S[min(attempt - 1, len(FETCH_BACKOFF_S) - 1)])
                 continue
             break
 
-    warnings.append(
-        f"Page request failed after {FETCH_ATTEMPTS} attempts: {last_err}"
-    )
+    final_msg = f"Page request failed after {FETCH_ATTEMPTS} attempts: {last_err}"
+    warnings.append(final_msg)
+    _log.warn(final_msg, url=url)
     return None, warnings
 
 
@@ -369,6 +392,14 @@ def static_extract(url: str) -> dict[str, Any]:
         warnings.append(
             "Static HTML had no .m3u8 links — will try headless browser (JS/network)."
         )
+        _log.info("Static HTML scan found no .m3u8 links", url=final_url, title=title)
+    else:
+        _log.ok(
+            "Static HTML scan found streams",
+            url=final_url,
+            candidates=len(candidates),
+            title=title,
+        )
 
     return {
         "pageUrl": final_url,
@@ -386,6 +417,7 @@ def browser_extract(url: str) -> dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _browser_log.warn("Playwright is not installed; skipping browser scrape")
         return {
             "pageUrl": url,
             "title": None,
@@ -397,6 +429,9 @@ def browser_extract(url: str) -> dict[str, Any]:
             ],
             "method": "browser-unavailable",
         }
+
+    elapsed = _browser_log.timer()
+    _browser_log.info("Launching Playwright Chromium deep scrape", url=url)
 
     found: list[str] = []
     warnings: list[str] = []
@@ -432,6 +467,7 @@ def browser_extract(url: str) -> dict[str, Any]:
             )
         except Exception as launch_err:
             msg = str(launch_err)
+            _browser_log.error("Chromium launch failed", err=msg)
             return {
                 "pageUrl": url,
                 "title": None,
@@ -504,17 +540,23 @@ def browser_extract(url: str) -> dict[str, Any]:
                     warnings.append(
                         f"Browser navigation succeeded on attempt {attempt}/{FETCH_ATTEMPTS}."
                     )
+                    _browser_log.ok(
+                        "Browser navigation recovered after retry",
+                        url=url,
+                        attempt=f"{attempt}/{FETCH_ATTEMPTS}",
+                    )
                 break
             except Exception as e:
                 if attempt < FETCH_ATTEMPTS and is_transient_network_error(e):
-                    warnings.append(
-                        f"Browser TLS/nav glitch; retry {attempt}/{FETCH_ATTEMPTS}…"
-                    )
+                    msg = f"Browser TLS/nav glitch; retry {attempt}/{FETCH_ATTEMPTS}…"
+                    warnings.append(msg)
+                    _browser_log.warn(msg, url=url, err=e)
                     time.sleep(
                         FETCH_BACKOFF_S[min(attempt - 1, len(FETCH_BACKOFF_S) - 1)]
                     )
                     continue
                 warnings.append(f"Initial navigation warning: {e}")
+                _browser_log.warn("Browser initial navigation warning", url=url, err=e)
                 break
 
         if not navigated:
@@ -529,6 +571,7 @@ def browser_extract(url: str) -> dict[str, Any]:
             page.wait_for_load_state("networkidle", timeout=15_000)
         except Exception:
             warnings.append("networkidle wait timed out — continuing with partial load")
+            _browser_log.debug("networkidle wait timed out; continuing", url=final_url)
 
         time.sleep(1.5)
 
@@ -637,6 +680,12 @@ def browser_extract(url: str) -> dict[str, Any]:
         context.close()
         browser.close()
     except Exception as e:
+        _browser_log.error(
+            "Browser scrape error",
+            url=url,
+            duration=format_duration(elapsed()),
+            err=e,
+        )
         return {
             "pageUrl": url,
             "title": None,
@@ -657,6 +706,19 @@ def browser_extract(url: str) -> dict[str, Any]:
             "Headless browser found no .m3u8 network/DOM hits. "
             "The stream may need login, DRM, or a non-HLS protocol."
         )
+        _browser_log.warn(
+            "Playwright scrape found no .m3u8 hits",
+            url=final_url,
+            duration=format_duration(elapsed()),
+        )
+    else:
+        _browser_log.ok(
+            "Playwright scrape finished",
+            url=final_url,
+            candidates=len(candidates),
+            title=title,
+            duration=format_duration(elapsed()),
+        )
 
     return {
         "pageUrl": final_url,
@@ -674,10 +736,19 @@ def extract(url: str, deep: bool = False, no_browser: bool = False) -> dict[str,
     if not re.match(r"^https?://", url, re.I):
         die("Only http and https URLs are supported")
 
+    elapsed = _log.timer()
+    _log.info("Starting stream extraction", url=url, deep=deep, noBrowser=no_browser)
+
     static = static_extract(url)
 
     # Direct hits never need browser
     if static.get("source") == "direct":
+        _log.ok(
+            "Matched direct HLS stream",
+            url=static.get("m3u8Url"),
+            method=static.get("method"),
+            duration=format_duration(elapsed()),
+        )
         return static
 
     has_static = bool(static.get("candidates"))
@@ -737,6 +808,16 @@ def extract(url: str, deep: bool = False, no_browser: bool = False) -> dict[str,
             warnings[-1] if warnings else "Extract failed (network)",
         )
         die(err)
+
+    _log.ok(
+        "Extraction complete",
+        source=source if merged else "none",
+        method=browser.get("method") or static.get("method"),
+        candidates=len(merged),
+        found=bool(best),
+        title=title,
+        duration=format_duration(elapsed()),
+    )
 
     return {
         "pageUrl": browser.get("pageUrl") or static.get("pageUrl") or url,

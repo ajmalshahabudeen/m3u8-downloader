@@ -4,6 +4,17 @@ from __future__ import annotations
 import os
 
 from celery import Celery
+from celery.signals import (
+    task_failure,
+    task_received,
+    task_retry,
+    worker_ready,
+    worker_shutdown,
+)
+
+from logger import get_logger
+
+_log = get_logger("CELERY")
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
 
@@ -44,3 +55,49 @@ app.conf.update(
     },
     task_track_started=True,
 )
+
+
+@worker_ready.connect
+def _on_worker_ready(sender=None, **_kwargs) -> None:
+    _log.ok(
+        "Celery worker ready",
+        hostname=getattr(sender, "hostname", "worker"),
+        concurrency=os.environ.get("WORKER_CONCURRENCY", "3"),
+        queues=os.environ.get("CELERY_QUEUES", "downloads,extracts"),
+    )
+
+
+@worker_shutdown.connect
+def _on_worker_shutdown(sender=None, **_kwargs) -> None:
+    _log.warn("Celery worker shutting down", hostname=getattr(sender, "hostname", "worker"))
+
+
+@task_received.connect
+def _on_task_received(request=None, **_kwargs) -> None:
+    if request is None:
+        return
+    _log.info(
+        "Task received by worker",
+        task=getattr(request, "name", "?"),
+        taskId=str(getattr(request, "id", "?"))[:8],
+    )
+
+
+@task_retry.connect
+def _on_task_retry(request=None, reason=None, **_kwargs) -> None:
+    _log.warn(
+        "Task scheduled for retry",
+        task=getattr(request, "task", "?"),
+        taskId=str(getattr(request, "id", "?"))[:8],
+        err=reason,
+    )
+
+
+@task_failure.connect
+def _on_task_failure(task_id=None, exception=None, sender=None, **_kwargs) -> None:
+    _log.error(
+        "Task failed unhandled",
+        task=getattr(sender, "name", "?"),
+        taskId=str(task_id or "?")[:8],
+        err=exception,
+    )

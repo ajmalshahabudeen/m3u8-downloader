@@ -1,8 +1,11 @@
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { createLogger, formatBytes } from "@logger";
 import { prisma } from "@/lib/prisma";
 import { formatMeta } from "@/types/download";
+
+const fileLog = createLogger("FILE");
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,8 +75,16 @@ async function serveFile(request: Request, { params }: Params) {
   const { id } = await params;
   const head = request.method === "HEAD";
   const inline = new URL(request.url).searchParams.get("inline") === "1";
-  const fail = (status: number, error: string) =>
-    head ? new Response(null, { status }) : Response.json({ error }, { status });
+  const fail = (status: number, error: string) => {
+    fileLog.warn("File request rejected", {
+      id,
+      method: request.method,
+      mode: inline ? "inline" : "attachment",
+      status,
+      err: error,
+    });
+    return head ? new Response(null, { status }) : Response.json({ error }, { status });
+  };
 
   const download = await prisma.download.findUnique({
     where: { id },
@@ -111,15 +122,22 @@ async function serveFile(request: Request, { params }: Params) {
       : null;
 
     if (range && range.start > range.end) {
+      fileLog.warn("Range not satisfiable", {
+        id,
+        fileName: name,
+        range: request.headers.get("range"),
+        size: formatBytes(size),
+      });
       return new Response(null, {
         status: 416,
         headers: { "Content-Range": `bytes */${size}` },
       });
     }
 
+    const servedBytes = range ? range.end - range.start + 1 : size;
     const headers = new Headers({
       "Content-Type": meta.mime,
-      "Content-Length": String(range ? range.end - range.start + 1 : size),
+      "Content-Length": String(servedBytes),
       "Content-Disposition": contentDisposition(name, inline),
       "Accept-Ranges": "bytes",
       ETag: etag,
@@ -132,9 +150,33 @@ async function serveFile(request: Request, { params }: Params) {
         : "private, no-store, no-transform",
     });
 
-    if (head) return new Response(null, { headers });
+    if (head) {
+      fileLog.debug("Served file HEAD metadata", {
+        id,
+        fileName: name,
+        mode: inline ? "inline" : "attachment",
+        size: formatBytes(size),
+      });
+      return new Response(null, { headers });
+    }
     if (range) {
       headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
+    }
+
+    const isMidChunk = Boolean(inline && range && range.start > 0);
+    const serveMeta = {
+      id,
+      fileName: name,
+      mode: inline ? "inline" : "attachment",
+      status: range ? 206 : 200,
+      bytes: formatBytes(servedBytes),
+      total: formatBytes(size),
+      range: range ? `${range.start}-${range.end}` : undefined,
+    };
+    if (isMidChunk) {
+      fileLog.debug("Serving inline byte-range chunk", serveMeta);
+    } else {
+      fileLog.info(inline ? "Streaming file inline" : "Serving file download", serveMeta);
     }
 
     // Stream small chunks directly from disk and destroy immediately on abort
@@ -144,6 +186,11 @@ async function serveFile(request: Request, { params }: Params) {
       highWaterMark: INLINE_READ_WATER_MARK,
     });
     const onAbort = () => {
+      fileLog.debug("Client aborted file stream", {
+        id,
+        fileName: name,
+        range: range ? `${range.start}-${range.end}` : "full",
+      });
       nodeStream.destroy();
     };
     if (request.signal.aborted) {
@@ -164,7 +211,7 @@ async function serveFile(request: Request, { params }: Params) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return fail(410, "The saved file is missing. Queue the video again.");
     }
-    console.error("Could not serve download", id, error);
+    fileLog.error("Could not serve download", { id, fileName: name }, error);
     return fail(500, "Could not read the saved file from server storage.");
   } finally {
     await file?.close();

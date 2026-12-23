@@ -18,8 +18,9 @@ Next.js App Router source tree for the `m3u8-downloader` web UI, API routes, Pri
   - `prisma.ts`: `PrismaBetterSqlite3` adapter singleton.
   - `probe-stream.ts`: playlist probe wrapper.
   - `pwa-notifications.ts`: Service Worker-first PWA notification helper (`showPwaNotification`, permission checks, Unicode progress bar builder, cache clearing). Created for download progress and completion alerts.
-  - `python-runner.ts`: `spawn` bridge locating `py -3` / `python3` and running scripts in `python/`.
-  - `queue.ts`: Celery/Redis enqueue wrapper.
+  - `python-runner.ts`: `spawn` bridge locating `py -3` / `python3`, running scripts in `python/`, logging launches/exits/timeouts via root `logger.js` (`@logger`), and line-buffering stderr to forward formatted Python log lines verbatim while keeping raw stderr clean for error fallbacks.
+  - `queue.ts`: Celery/Redis enqueue wrapper with structured dispatch/rejection/requeue logging via `@logger`.
+  - Root `../logger.js` (imported via `@logger` alias in `tsconfig.json` and copied into the Docker runner stage alongside `base-path.js` and `server.mjs`): single shared CommonJS terminal logger with JSDoc types providing timestamps, color-coded aligned level/tag badges, durations, byte sizes, secret redaction, URL truncation, HTTP request logging, and formatted-line pass-through detection (`LOG_LEVEL`, `LOG_TZ`, `LOG_COLOR`, `NO_COLOR`, `FORCE_COLOR`). Created to route all Next.js, custom server, and API action logs through one file.
   - `url-intelligence.ts`: Client-safe deterministic URL classifier mirroring `python/classify_media.py` rules (DRM blocking, HLS `.m3u8`, DASH `.mpd`, direct media, known yt-dlp sites, generic pages) plus YouTube playlist/channel/video-in-playlist detection, target metadata, and `?url=` prefill helpers (`buildTargetHref`, `extractInitialUrl`). Created for the intelligent main page and route handoffs.
   - `utils.ts`: `cn` helper.
   - `validations.ts`: Zod schemas (including `renameDownloadSchema` for renaming downloads).

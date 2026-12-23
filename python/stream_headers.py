@@ -10,6 +10,10 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
+from logger import get_logger
+
+_log = get_logger("HEADERS")
+
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -56,6 +60,7 @@ def infer_referer(stream_url: str, explicit: str | None = None) -> str | None:
         host_path = stream_url
     for pattern, origin in _CDN_ORIGIN_RULES:
         if pattern.search(host_path) or pattern.search(stream_url):
+            _log.debug("Matched CDN Referer rule", origin=origin, url=stream_url)
             return origin
     return origin_from_url(stream_url)
 

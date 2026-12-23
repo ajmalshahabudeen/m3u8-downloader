@@ -4,7 +4,8 @@ Python scripts and worker modules used by `m3u8-downloader` for URL classificati
 
 ## Files
 
-- `all_video_download.py` uses yt-dlp with Node.js and the locally installed yt-dlp-ejs package for video and playlist analysis and downloads. It also supports FFmpeg, page extraction and direct HTTP streaming.
+- `logger.py`: Single centralized stdlib terminal logger (Python 3.11+ compatible) matching root `logger.js` formatting (`YYYY-MM-DD HH:MM:SS.mmm  LEVEL  [TAG]  message | key=value`), ANSI colors, byte/duration formatting, URL truncation, secret redaction, `yt-dlp` logger adapter (`make_ytdlp_logger`), and formatted child log pass-through (`forward_if_log_line`). Writes exclusively to stderr (`flush=True`) so stdout stays reserved for JSON IPC. Created to route all Python script and worker logs through one file.
+- `all_video_download.py` uses yt-dlp with Node.js and the locally installed yt-dlp-ejs package for video and playlist analysis and downloads. It also supports FFmpeg, page extraction and direct HTTP streaming. Routes all action, fallback, and `yt-dlp` logs through `logger.py` and forwards child formatted log lines verbatim.
 - `classify_media.py`: Deterministic rule-based media router (with optional OpenAI-compatible AI fallback via `CLASSIFY_AI_URL` / `CLASSIFY_AI_KEY`) that blocks known DRM hosts and selects `ffmpeg`, `ytdlp`, `direct`, or `auto`. Created for smart URL routing.
 - `download_stream.py`: Standalone HLS downloader using `ffmpeg` (primary) or `downloadm3u8` (fallback), reporting `STAGE` and `PROGRESS` lines on stderr and a JSON summary on stdout. Created as the core HLS job runner.
 - `enqueue_job.py`: CLI bridge called by Next.js (`src/lib/queue.ts`) to push `download`, `all-video`, `extract`, or `requeue-pending` tasks onto Redis via Celery. Created when introducing the Redis/Celery worker queue.

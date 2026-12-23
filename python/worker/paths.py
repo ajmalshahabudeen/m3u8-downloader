@@ -5,6 +5,10 @@ import os
 import re
 from pathlib import Path
 
+from logger import get_logger
+
+_log = get_logger("PATHS")
+
 FORMAT_EXT = {
     "mp4": "mp4",
     "mkv": "mkv",
@@ -47,4 +51,6 @@ def build_output_path(title: str, fmt: str) -> tuple[str, str]:
         n += 1
         if n > 9999:
             break
+    if n > 1:
+        _log.debug("Resolved output filename collision", base=base, fileName=file_name, attempt=n - 1)
     return file_name, str(file_path)

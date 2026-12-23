@@ -14,6 +14,10 @@ import sys
 from typing import Any
 from urllib.parse import urlparse
 
+from logger import get_logger
+
+_log = get_logger("CLASSIFY")
+
 # Hosts where public download is expected to fail due to DRM / official-only offline
 DRM_HOST_HINTS = (
     "crunchyroll.com",
@@ -191,14 +195,22 @@ def classify_with_ai(url: str, base: dict[str, Any], html_snippet: str = "") -> 
     api_key = (os.environ.get("CLASSIFY_AI_KEY") or "").strip()
     model = (os.environ.get("CLASSIFY_AI_MODEL") or "gpt-4o-mini").strip()
     if not api_url or not api_key:
+        _log.debug("AI classification skipped (CLASSIFY_AI_URL/KEY not set)")
         base = dict(base)
         base["ai"] = {"used": False, "reason": "CLASSIFY_AI_URL/KEY not set"}
         return base
     if float(base.get("confidence") or 0) >= 0.8 and base.get("engine") != "auto":
+        _log.debug(
+            "AI classification skipped (high confidence rules)",
+            engine=base.get("engine"),
+            confidence=base.get("confidence"),
+        )
         base = dict(base)
         base["ai"] = {"used": False, "reason": "high confidence rules"}
         return base
 
+    _log.info("Calling AI classifier", model=model, url=url)
+    elapsed = _log.timer()
     try:
         import urllib.request
 
@@ -250,8 +262,17 @@ def classify_with_ai(url: str, base: dict[str, Any], html_snippet: str = "") -> 
             ),
             "ai": {"used": True, "model": model},
         }
+        _log.ok(
+            "AI classification complete",
+            model=model,
+            engine=out["engine"],
+            confidence=out["confidence"],
+            blocked=out["blocked"],
+            duration=f"{elapsed():.2f}s",
+        )
         return out
     except Exception as e:  # noqa: BLE001
+        _log.warn("AI classification failed; keeping rule decision", err=e)
         base = dict(base)
         base["ai"] = {"used": False, "error": str(e)[:200]}
         return base
@@ -259,6 +280,22 @@ def classify_with_ai(url: str, base: dict[str, Any], html_snippet: str = "") -> 
 
 def classify(url: str, use_ai: bool = True, html_snippet: str = "") -> dict[str, Any]:
     base = classify_rules(url)
+    if base.get("blocked"):
+        _log.warn(
+            "URL blocked by classifier rules",
+            errorCode=base.get("error_code"),
+            drm=base.get("is_drm_likely"),
+            reason=base.get("reason"),
+            url=url,
+        )
+    else:
+        _log.info(
+            "Classified URL via rules",
+            engine=base.get("engine"),
+            confidence=base.get("confidence"),
+            reason=base.get("reason"),
+            url=url,
+        )
     if use_ai:
         return classify_with_ai(url, base, html_snippet=html_snippet)
     base["ai"] = {"used": False}

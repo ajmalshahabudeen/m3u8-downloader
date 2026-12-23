@@ -14,13 +14,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from celery.exceptions import SoftTimeLimitExceeded
-from celery.utils.log import get_task_logger
 
+from logger import format_bytes, format_duration, forward_if_log_line, get_logger, summarize_args
 from worker.celery_app import app
 from worker import db
 from worker.paths import build_output_path
 
-log = get_task_logger(__name__)
+log = get_logger("WORKER")
 
 STAGE_TO_STATUS = {
     "queued": "PENDING",
@@ -61,7 +61,9 @@ def _run_script(
 ) -> tuple[int, str, str]:
     """Spawn an isolated child process for one job step."""
     cmd = [PYTHON_BIN, script, *args]
-    log.info("spawn: %s", " ".join(cmd[:6]) + ("…" if len(cmd) > 6 else ""))
+    script_name = Path(script).name
+    elapsed = log.timer()
+    log.info(f"Spawning {script_name}", args=summarize_args(args), timeout=f"{timeout_s}s")
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -88,6 +90,7 @@ def _run_script(
                 proc.wait(timeout=5)
             except Exception:
                 pass
+            log.error(f"Child timed out: {script_name}", timeout=f"{timeout_s}s")
             raise TimeoutError(f"Child timed out after {timeout_s}s: {script}")
 
         if proc.poll() is not None:
@@ -97,11 +100,14 @@ def _run_script(
             if out_rest:
                 stdout_chunks.append(out_rest)
             if err_rest:
-                stderr_chunks.append(err_rest)
-                if on_line:
-                    for line in err_rest.splitlines():
-                        if line.strip():
-                            on_line(line)
+                for line in err_rest.splitlines():
+                    if not line.strip():
+                        continue
+                    if forward_if_log_line(line):
+                        continue
+                    stderr_chunks.append(line + "\n")
+                    if on_line:
+                        on_line(line)
             break
 
         readable, _, _ = select.select(streams, [], [], 0.5)
@@ -112,11 +118,19 @@ def _run_script(
             if stream is proc.stdout:
                 stdout_chunks.append(line)
             else:
+                if not line.strip():
+                    continue
+                if forward_if_log_line(line):
+                    continue
                 stderr_chunks.append(line)
-                if on_line and line.strip():
+                if on_line:
                     on_line(line.rstrip("\n"))
 
     code = proc.returncode if proc.returncode is not None else -1
+    if code == 0:
+        log.ok(f"Child finished: {script_name}", code=code, duration=format_duration(elapsed()))
+    else:
+        log.warn(f"Child exited non-zero: {script_name}", code=code, duration=format_duration(elapsed()))
     return code, "".join(stdout_chunks), "".join(stderr_chunks)
 
 
@@ -144,15 +158,16 @@ def _parse_json_stdout(stdout: str) -> dict:
 )
 def run_download(self, download_id: str) -> dict:
     """Process one download job in an isolated worker process."""
-    log.info("run_download start id=%s task_id=%s", download_id, self.request.id)
+    elapsed = log.timer()
+    log.info("run_download started", id=download_id, taskId=str(self.request.id or "")[:8])
 
     # Also skip pure HLS worker for all_video jobs (routed to run_all_video)
     row = db.get_download(download_id)
     if not row:
-        log.warning("download missing id=%s", download_id)
+        log.warn("Download row missing; skipping", id=download_id)
         return {"ok": False, "error": "not_found"}
     if (row.get("jobType") or "hls") == "all_video":
-        log.info("delegating all_video id=%s", download_id)
+        log.info("Delegating all_video job to run_all_video", id=download_id)
         # .run executes body in-process (same worker child) with proper bind
         return run_all_video.run(download_id)
 
@@ -161,9 +176,11 @@ def run_download(self, download_id: str) -> dict:
     if not claimed:
         status = (row.get("status") or "").upper()
         if status in ("COMPLETED",):
+            log.info("Skipping already completed download", id=download_id)
             return {"ok": True, "skipped": True, "reason": "already_completed"}
         if status == "PENDING":
             # lost race — another worker took it
+            log.debug("Skipping download claimed elsewhere", id=download_id)
             return {"ok": True, "skipped": True, "reason": "claimed_elsewhere"}
         # FAILED retry or stuck PROBING: take over
         db.force_start(download_id)
@@ -203,7 +220,7 @@ def run_download(self, download_id: str) -> dict:
                     stageLabel=label,
                 )
             except Exception as e:  # noqa: BLE001
-                log.debug("stage update failed: %s", e)
+                log.debug("Stage update failed", id=download_id, err=e)
             return
         m = re.match(r"^PROGRESS\s+(\d+)", line, re.I)
         if not m:
@@ -266,17 +283,23 @@ def run_download(self, download_id: str) -> dict:
             fileSize=size,
             error=None,
         )
-        log.info("run_download done id=%s size=%s", download_id, size)
+        log.ok(
+            "run_download completed",
+            id=download_id,
+            fileName=file_name,
+            size=format_bytes(size),
+            duration=format_duration(elapsed()),
+        )
         return {"ok": True, "filePath": file_path, "fileSize": size}
 
     except SoftTimeLimitExceeded:
         msg = "Task soft time limit exceeded"
-        log.error("run_download timeout id=%s", download_id)
+        log.error("run_download timed out", id=download_id, duration=format_duration(elapsed()))
         _fail(download_id, file_path, msg)
         raise
     except Exception as e:  # noqa: BLE001
         msg = str(e)
-        log.error("run_download failed id=%s: %s", download_id, msg)
+        log.error("run_download failed", id=download_id, duration=format_duration(elapsed()), err=msg)
         _fail(download_id, file_path, msg)
         # Retry only transient network-ish errors
         low = msg.lower()
@@ -285,6 +308,11 @@ def run_download(self, download_id: str) -> dict:
             for x in ("timeout", "ssl", "tls", "connection", "temporarily", "503", "502")
         )
         if transient and self.request.retries < self.max_retries:
+            log.warn(
+                "Retrying run_download after transient error",
+                id=download_id,
+                retry=f"{self.request.retries + 1}/{self.max_retries}",
+            )
             db.update_download(
                 download_id,
                 status="PENDING",
@@ -302,6 +330,7 @@ def _fail(download_id: str, file_path: str, message: str) -> None:
         p = Path(file_path)
         if p.exists():
             p.unlink(missing_ok=True)
+            log.debug("Removed partial output file", id=download_id, fileName=p.name)
     except Exception:
         pass
     try:
@@ -314,7 +343,7 @@ def _fail(download_id: str, file_path: str, message: str) -> None:
             error=message[:2000],
         )
     except Exception as e:  # noqa: BLE001
-        log.error("failed to mark FAILED id=%s: %s", download_id, e)
+        log.error("Failed to mark download FAILED in DB", id=download_id, err=e)
 
 
 @app.task(
@@ -327,18 +356,22 @@ def _fail(download_id: str, file_path: str, message: str) -> None:
 )
 def run_all_video(self, download_id: str) -> dict:
     """Universal downloader job (yt-dlp / HLS / direct) in isolated process."""
-    log.info("run_all_video start id=%s task_id=%s", download_id, self.request.id)
+    elapsed = log.timer()
+    log.info("run_all_video started", id=download_id, taskId=str(self.request.id or "")[:8])
 
     row = db.get_download(download_id)
     if not row:
+        log.warn("All-video row missing; skipping", id=download_id)
         return {"ok": False, "error": "not_found"}
 
     claimed = db.claim_download(download_id)
     if not claimed:
         status = (row.get("status") or "").upper()
         if status == "COMPLETED":
+            log.info("Skipping already completed all-video job", id=download_id)
             return {"ok": True, "skipped": True, "reason": "already_completed"}
         if status == "PENDING":
+            log.debug("Skipping all-video job claimed elsewhere", id=download_id)
             return {"ok": True, "skipped": True, "reason": "claimed_elsewhere"}
         db.force_start(download_id)
 
@@ -465,17 +498,25 @@ def run_all_video(self, download_id: str) -> dict:
             updates["title"] = result["title"]
             # optional rename is skipped to avoid races
         db.update_download(download_id, **updates)
-        log.info("run_all_video done id=%s size=%s", download_id, size)
+        log.ok(
+            "run_all_video completed",
+            id=download_id,
+            engine=updates["engine"],
+            extractor=updates.get("extractor"),
+            fileName=final_name,
+            size=format_bytes(size),
+            duration=format_duration(elapsed()),
+        )
         return {"ok": True, "filePath": str(out_path), "fileSize": size}
 
     except SoftTimeLimitExceeded:
         msg = "Task soft time limit exceeded"
-        log.error("run_all_video timeout id=%s", download_id)
+        log.error("run_all_video timed out", id=download_id, duration=format_duration(elapsed()))
         _fail(download_id, file_path, msg)
         raise
     except Exception as e:  # noqa: BLE001
         msg = str(e)
-        log.error("run_all_video failed id=%s: %s", download_id, msg)
+        log.error("run_all_video failed", id=download_id, duration=format_duration(elapsed()), err=msg)
         _fail(download_id, file_path, msg)
         low = msg.lower()
         transient = any(
@@ -483,6 +524,11 @@ def run_all_video(self, download_id: str) -> dict:
             for x in ("timeout", "ssl", "tls", "connection", "temporarily", "503", "502")
         )
         if transient and self.request.retries < self.max_retries:
+            log.warn(
+                "Retrying run_all_video after transient error",
+                id=download_id,
+                retry=f"{self.request.retries + 1}/{self.max_retries}",
+            )
             db.update_download(
                 download_id,
                 status="PENDING",
@@ -505,6 +551,8 @@ def run_all_video(self, download_id: str) -> dict:
 )
 def run_extract(self, url: str, deep: bool = True) -> dict:
     """Optional async extract — isolated Playwright/static scrape process."""
+    elapsed = log.timer()
+    log.info("run_extract started", url=url, deep=deep, taskId=str(self.request.id or "")[:8])
     args = ["--url", url]
     if deep:
         args.append("--deep")
@@ -518,8 +566,16 @@ def run_extract(self, url: str, deep: bool = True) -> dict:
         result = _parse_json_stdout(stdout)
         if result.get("error"):
             raise RuntimeError(result["error"])
+        log.ok(
+            "run_extract completed",
+            url=url,
+            source=result.get("source"),
+            found=bool(result.get("m3u8Url")),
+            duration=format_duration(elapsed()),
+        )
         return {"ok": True, "result": result, "code": code}
     except Exception as e:  # noqa: BLE001
+        log.error("run_extract failed", url=url, duration=format_duration(elapsed()), err=e)
         low = str(e).lower()
         if any(x in low for x in ("ssl", "tls", "timeout", "connection")):
             if self.request.retries < self.max_retries:
@@ -544,4 +600,8 @@ def requeue_stale_pending(limit: int = 50) -> dict:
         )
         celery_app.send_task(task, args=[i], queue="downloads")
         enqueued.append({"id": i, "task": task})
+    if enqueued:
+        log.ok("Requeued stale PENDING downloads", count=len(enqueued), ids=[e["id"] for e in enqueued])
+    else:
+        log.debug("No stale PENDING downloads found")
     return {"enqueued": len(enqueued), "ids": enqueued}

@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createLogger } from "@logger";
 import { formatMeta } from "@/types/download";
+
+const pathsLog = createLogger("PATHS");
 
 export function getDownloadsDir() {
   const dir =
@@ -45,6 +48,14 @@ export function buildOutputPath(title: string, format: string) {
     filePath = path.join(dir, fileName);
     n += 1;
     if (n > 9999) break;
+  }
+
+  if (n > 1) {
+    pathsLog.debug("Resolved output filename collision", {
+      base,
+      fileName,
+      attempt: n - 1,
+    });
   }
 
   return { fileName, filePath };

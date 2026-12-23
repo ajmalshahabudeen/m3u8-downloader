@@ -8,6 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from logger import get_logger
+
+_log = get_logger("DB")
+
 
 def database_path() -> str:
     url = os.environ.get("DATABASE_URL", "file:/app/data/prod.db")
@@ -64,11 +68,17 @@ def claim_download(download_id: str) -> bool:
             """,
             (_ts(), download_id),
         )
-        return cur.rowcount == 1
+        claimed = cur.rowcount == 1
+        if claimed:
+            _log.info("Claimed PENDING download", id=download_id)
+        else:
+            _log.debug("Claim missed (already claimed or changed)", id=download_id)
+        return claimed
 
 
 def force_start(download_id: str) -> None:
     """Mark job started even if not PENDING (retry path)."""
+    _log.warn("Force-starting non-PENDING download", id=download_id)
     with connect() as conn:
         conn.execute(
             """
@@ -116,6 +126,15 @@ def update_download(download_id: str, **fields: Any) -> None:
     sql = f'UPDATE "Download" SET {", ".join(cols)} WHERE id = ?'
     with connect() as conn:
         conn.execute(sql, vals)
+    if "status" in fields or "stage" in fields or "error" in fields:
+        _log.debug(
+            "Updated download row",
+            id=download_id,
+            status=fields.get("status"),
+            stage=fields.get("stage"),
+            progress=fields.get("progress"),
+            error=fields.get("error"),
+        )
 
 
 def list_pending_ids(limit: int = 50) -> list[str]:
@@ -129,4 +148,6 @@ def list_pending_ids(limit: int = 50) -> list[str]:
             """,
             (limit,),
         ).fetchall()
-        return [r["id"] for r in rows]
+        ids = [r["id"] for r in rows]
+        _log.debug("Listed stale PENDING downloads", count=len(ids), limit=limit)
+        return ids

@@ -1,9 +1,13 @@
 import fs from "node:fs";
+import { createLogger, formatBytes, formatDuration } from "@logger";
 import { prisma } from "@/lib/prisma";
 import { buildOutputPath } from "@/lib/paths";
 import { parseJsonStdout, runPython } from "@/lib/python-runner";
 import { enqueueDownloadJobs } from "@/lib/queue";
 import type { DownloadStatus } from "@/types/download";
+
+const queueLog = createLogger("QUEUE");
+const inlineLog = createLogger("INLINE");
 
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_DOWNLOADS ?? 2);
 const DOWNLOAD_TIMEOUT_MS = Number(
@@ -38,6 +42,8 @@ async function setStage(
   progress?: number,
 ) {
   const status = STAGE_TO_STATUS[stage] ?? "DOWNLOADING";
+  // Child Python scripts already log formatted STAGE lines; record DB update at debug.
+  inlineLog.debug("Updated inline stage in DB", { id, stage, status, progress });
   await prisma.download.update({
     where: { id },
     data: {
@@ -51,12 +57,25 @@ async function setStage(
 
 async function processHlsInline(id: string) {
   const download = await prisma.download.findUnique({ where: { id } });
-  if (!download) return;
+  if (!download) {
+    inlineLog.warn("HLS inline job missing from DB", { id });
+    return;
+  }
 
+  const stopTimer = inlineLog.timer();
   const { fileName, filePath } = buildOutputPath(
     download.title,
     download.format || "mp4",
   );
+
+  inlineLog.info("Starting inline HLS download", {
+    id,
+    title: download.title,
+    format: download.format || "mp4",
+    fileName,
+    url: download.url,
+    hasReferer: Boolean(download.referer?.trim()),
+  });
 
   await prisma.download.update({
     where: { id },
@@ -73,6 +92,7 @@ async function processHlsInline(id: string) {
 
   try {
     let lastProgress = 1;
+    let lastLoggedPct = 0;
     const prefer =
       DOWNLOADER_PREF === "downloadm3u8" ? "downloadm3u8" : "ffmpeg";
     const pyArgs = [
@@ -107,6 +127,10 @@ async function processHlsInline(id: string) {
           const next = Number(m[1]);
           if (!Number.isFinite(next) || next <= lastProgress) return;
           lastProgress = next;
+          if (next - lastLoggedPct >= 10 || next >= 99) {
+            lastLoggedPct = next;
+            inlineLog.debug(`Updated inline HLS progress ${next}%`, { id });
+          }
           void prisma.download
             .update({ where: { id }, data: { progress: next } })
             .catch(() => undefined);
@@ -129,6 +153,7 @@ async function processHlsInline(id: string) {
     const stats = fs.statSync(filePath);
     if (stats.size <= 0) throw new Error("Empty output file");
 
+    const fileSize = result.fileSize || stats.size;
     await prisma.download.update({
       where: { id },
       data: {
@@ -138,9 +163,16 @@ async function processHlsInline(id: string) {
         progress: 100,
         fileName,
         filePath,
-        fileSize: result.fileSize || stats.size,
+        fileSize,
         error: null,
       },
+    });
+    inlineLog.ok("Inline HLS download completed", {
+      id,
+      tool: result.tool,
+      fileName,
+      size: formatBytes(fileSize),
+      duration: formatDuration(stopTimer()),
     });
   } catch (error) {
     const message =
@@ -162,17 +194,38 @@ async function processHlsInline(id: string) {
         error: message,
       },
     });
+    inlineLog.error("Inline HLS download failed", {
+      id,
+      title: download.title,
+      duration: formatDuration(stopTimer()),
+      err: message,
+    });
   }
 }
 
 async function processAllVideoInline(id: string) {
   const download = await prisma.download.findUnique({ where: { id } });
-  if (!download) return;
+  if (!download) {
+    inlineLog.warn("All-video inline job missing from DB", { id });
+    return;
+  }
 
+  const stopTimer = inlineLog.timer();
   const { fileName, filePath } = buildOutputPath(
     download.title,
     download.format || "mp4",
   );
+
+  inlineLog.info("Starting inline all-video download", {
+    id,
+    title: download.title,
+    format: download.format || "mp4",
+    quality: download.resolution || "best",
+    engine: download.engine || "auto",
+    playlist: Boolean(download.playlist),
+    cookies: download.cookiePath ? "present" : "none",
+    url: download.url,
+  });
 
   await prisma.download.update({
     where: { id },
@@ -189,6 +242,7 @@ async function processAllVideoInline(id: string) {
 
   try {
     let lastProgress = 1;
+    let lastLoggedPct = 0;
     const pyArgs = [
       "--mode",
       "download",
@@ -229,6 +283,10 @@ async function processAllVideoInline(id: string) {
           const next = Number(m[1]);
           if (!Number.isFinite(next) || next <= lastProgress) return;
           lastProgress = next;
+          if (next - lastLoggedPct >= 10 || next >= 99) {
+            lastLoggedPct = next;
+            inlineLog.debug(`Updated inline all-video progress ${next}%`, { id });
+          }
           void prisma.download
             .update({ where: { id }, data: { progress: next } })
             .catch(() => undefined);
@@ -260,6 +318,8 @@ async function processAllVideoInline(id: string) {
       throw new Error("Output file missing");
     }
     const stats = fs.statSync(outPath);
+    const fileSize = result.fileSize || stats.size;
+    const finalName = outPath.split(/[/\\]/).pop() || fileName;
     await prisma.download.update({
       where: { id },
       data: {
@@ -267,13 +327,21 @@ async function processAllVideoInline(id: string) {
         stage: "completed",
         stageLabel: "Completed",
         progress: 100,
-        fileName: outPath.split(/[/\\]/).pop() || fileName,
+        fileName: finalName,
         filePath: outPath,
-        fileSize: result.fileSize || stats.size,
+        fileSize,
         engine: result.engine || download.engine,
         extractor: result.extractor || download.extractor,
         error: null,
       },
+    });
+    inlineLog.ok("Inline all-video download completed", {
+      id,
+      engine: result.engine || download.engine,
+      extractor: result.extractor || undefined,
+      fileName: finalName,
+      size: formatBytes(fileSize),
+      duration: formatDuration(stopTimer()),
     });
   } catch (error) {
     const message =
@@ -295,6 +363,12 @@ async function processAllVideoInline(id: string) {
         error: message,
       },
     });
+    inlineLog.error("Inline all-video download failed", {
+      id,
+      title: download.title,
+      duration: formatDuration(stopTimer()),
+      err: message,
+    });
   }
 }
 
@@ -303,7 +377,13 @@ async function pumpInlineQueue() {
   pumping = true;
   try {
     while (true) {
-      if (active >= MAX_CONCURRENT) break;
+      if (active >= MAX_CONCURRENT) {
+        inlineLog.debug("Inline queue at max concurrency", {
+          active,
+          max: MAX_CONCURRENT,
+        });
+        break;
+      }
       const next = await prisma.download.findFirst({
         where: { status: "PENDING" },
         orderBy: { createdAt: "asc" },
@@ -322,14 +402,25 @@ async function pumpInlineQueue() {
       if (claimed.count === 0) continue;
 
       active += 1;
+      inlineLog.info("Claimed inline job", {
+        id: next.id,
+        jobType: next.jobType,
+        active,
+        max: MAX_CONCURRENT,
+      });
       const job =
         next.jobType === "all_video"
           ? processAllVideoInline(next.id)
           : processHlsInline(next.id);
       void job
-        .catch((err) => console.error("Inline worker error", err))
+        .catch((err) => inlineLog.error("Inline worker error", { id: next.id }, err))
         .finally(() => {
           active -= 1;
+          inlineLog.debug("Released inline slot", {
+            id: next.id,
+            active,
+            max: MAX_CONCURRENT,
+          });
           void pumpInlineQueue();
         });
     }
@@ -340,6 +431,7 @@ async function pumpInlineQueue() {
 
 export async function pumpDownloadQueue() {
   if (QUEUE_BACKEND === "inline") {
+    inlineLog.debug("Pumping inline queue (QUEUE_BACKEND=inline)");
     await pumpInlineQueue();
     return;
   }
@@ -350,7 +442,10 @@ export async function pumpDownloadQueue() {
     take: 50,
     select: { id: true, jobType: true },
   });
-  if (pending.length === 0) return;
+  if (pending.length === 0) {
+    queueLog.debug("No pending jobs to pump");
+    return;
+  }
 
   const hlsIds = pending.filter((p) => p.jobType !== "all_video").map((p) => p.id);
   const allIds = pending.filter((p) => p.jobType === "all_video").map((p) => p.id);
@@ -364,9 +459,9 @@ export async function pumpDownloadQueue() {
         where: { id: { in: hlsIds }, status: "PENDING" },
         data: { stage: "queued", stageLabel: "Queued on worker…" },
       });
-      console.log(`[queue] enqueued ${hlsIds.length} HLS job(s)`);
+      queueLog.ok(`Enqueued ${hlsIds.length} HLS job(s)`, { ids: hlsIds });
     } else {
-      console.warn(`[queue] HLS enqueue failed: ${r.error}`);
+      queueLog.warn("HLS enqueue failed", { ids: hlsIds, err: r.error });
     }
   }
   if (allIds.length) {
@@ -377,20 +472,20 @@ export async function pumpDownloadQueue() {
         where: { id: { in: allIds }, status: "PENDING" },
         data: { stage: "queued", stageLabel: "Queued on worker…" },
       });
-      console.log(`[queue] enqueued ${allIds.length} all-video job(s)`);
+      queueLog.ok(`Enqueued ${allIds.length} all-video job(s)`, { ids: allIds });
     } else {
-      console.warn(`[queue] all-video enqueue failed: ${r.error}`);
+      queueLog.warn("All-video enqueue failed", { ids: allIds, err: r.error });
     }
   }
 
   if (!anyOk) {
-    console.warn("[queue] Celery unavailable — inline fallback");
+    queueLog.warn("Celery unavailable — falling back to inline worker");
     await pumpInlineQueue();
   }
 }
 
 export function enqueueDownloads() {
   void pumpDownloadQueue().catch((err) => {
-    console.error("[queue] pump failed", err);
+    queueLog.error("Queue pump failed", undefined, err);
   });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createLogger } from "@logger";
 import { prisma } from "@/lib/prisma";
 import { enqueueDownloads } from "@/lib/download-worker";
 import {
@@ -10,6 +11,8 @@ import { downloadWithAvailability } from "@/lib/download-file";
 
 import { purgeDownloadFiles, purgeAllDownloadsDirFiles } from "@/lib/file-cleanup";
 
+const apiLog = createLogger("API");
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -18,11 +21,18 @@ export async function GET(request: Request) {
   const fetchAll =
     searchParams.get("all") === "1" ||
     searchParams.get("limit") === "all";
+  const isInternal = request.headers.get("x-internal-poll") === "1";
 
   const downloads = await prisma.download.findMany({
     orderBy: { createdAt: "desc" },
     ...(fetchAll ? {} : { take: 100 }),
   });
+
+  if (isInternal) {
+    apiLog.debug("Internal queue snapshot query", { count: downloads.length });
+  } else {
+    apiLog.info("Listed downloads", { count: downloads.length, all: fetchAll });
+  }
 
   return NextResponse.json({
     downloads: await Promise.all(downloads.map(downloadWithAvailability)),
@@ -36,6 +46,9 @@ export async function POST(request: Request) {
     if (body && Array.isArray(body.items)) {
       const parsed = batchDownloadSchema.safeParse(body);
       if (!parsed.success) {
+        apiLog.warn("POST /api/downloads batch validation failed", {
+          issues: parsed.error.issues.map((i) => i.path.join(".") || i.message),
+        });
         return NextResponse.json(
           { error: "Validation failed", details: parsed.error.flatten() },
           { status: 400 },
@@ -59,6 +72,11 @@ export async function POST(request: Request) {
         ),
       );
 
+      apiLog.ok("Created batch HLS downloads", {
+        count: created.length,
+        ids: created.map((c) => c.id),
+      });
+
       enqueueDownloads();
       return NextResponse.json(
         { downloads: created.map(serializeDownload) },
@@ -68,6 +86,9 @@ export async function POST(request: Request) {
 
     const parsed = singleDownloadSchema.safeParse(body);
     if (!parsed.success) {
+      apiLog.warn("POST /api/downloads validation failed", {
+        issues: parsed.error.issues.map((i) => i.path.join(".") || i.message),
+      });
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 },
@@ -87,13 +108,22 @@ export async function POST(request: Request) {
       },
     });
 
+    apiLog.ok("Created single HLS download", {
+      id: created.id,
+      title: created.title,
+      format: created.format,
+      resolution: created.resolution || "auto",
+      hasReferer: Boolean(created.referer),
+      url: created.url,
+    });
+
     enqueueDownloads();
     return NextResponse.json(
       { download: serializeDownload(created) },
       { status: 201 },
     );
   } catch (error) {
-    console.error("POST /api/downloads", error);
+    apiLog.error("POST /api/downloads failed", undefined, error);
     const message =
       error instanceof Error ? error.message : "Failed to create download";
     // Surface schema-mismatch hints clearly
@@ -117,20 +147,28 @@ export async function DELETE(request: Request) {
       for (const item of items) {
         purgeDownloadFiles(item);
       }
-      await prisma.download.deleteMany({
+      const deleted = await prisma.download.deleteMany({
         where: { id: { in: body.ids } },
+      });
+      apiLog.ok("Batch deleted downloads", {
+        requested: body.ids.length,
+        deleted: deleted.count,
+        ids: body.ids,
       });
     } else {
       const allItems = await prisma.download.findMany({});
       for (const item of allItems) {
         purgeDownloadFiles(item);
       }
-      await prisma.download.deleteMany({});
+      const deleted = await prisma.download.deleteMany({});
       purgeAllDownloadsDirFiles();
+      apiLog.ok("Cleared all downloads and purged storage", {
+        deleted: deleted.count,
+      });
     }
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("DELETE /api/downloads", error);
+    apiLog.error("DELETE /api/downloads failed", undefined, error);
     return NextResponse.json(
       { error: "Failed to delete downloads" },
       { status: 500 },

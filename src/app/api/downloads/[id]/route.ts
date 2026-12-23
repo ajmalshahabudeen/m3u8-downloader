@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { createLogger } from "@logger";
 import { prisma } from "@/lib/prisma";
 import { enqueueDownloads } from "@/lib/download-worker";
 import { getDownloadsDir, sanitizeFileName } from "@/lib/paths";
@@ -9,6 +10,8 @@ import { formatMeta, serializeDownload } from "@/types/download";
 import { downloadWithAvailability, isFileMissing } from "@/lib/download-file";
 
 import { purgeDownloadFiles } from "@/lib/file-cleanup";
+
+const apiLog = createLogger("API");
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,21 +35,30 @@ export async function GET(_request: Request, { params }: Params) {
   const { id } = await params;
   const download = await prisma.download.findUnique({ where: { id } });
   if (!download) {
+    apiLog.warn("Download not found", { id });
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  return NextResponse.json({ download: await downloadWithAvailability(download) });
+  const result = await downloadWithAvailability(download);
+  apiLog.debug("Fetched download record", {
+    id,
+    status: result.status,
+    fileMissing: result.fileMissing,
+  });
+  return NextResponse.json({ download: result });
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
   const { id } = await params;
   const download = await prisma.download.findUnique({ where: { id } });
   if (!download) {
+    apiLog.warn("Delete requested for missing download", { id });
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   purgeDownloadFiles(download);
 
   await prisma.download.delete({ where: { id } });
+  apiLog.ok("Deleted download", { id, title: download.title, status: download.status });
   return NextResponse.json({ ok: true });
 }
 
@@ -54,6 +66,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const { id } = await params;
   const download = await prisma.download.findUnique({ where: { id } });
   if (!download) {
+    apiLog.warn("Patch requested for missing download", { id });
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -61,6 +74,10 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (body?.action === "retry") {
     if (download.status !== "FAILED" && !(await isFileMissing(download))) {
+      apiLog.warn("Retry rejected (download not eligible)", {
+        id,
+        status: download.status,
+      });
       return NextResponse.json(
         { error: "Only failed downloads or missing files can be retried." },
         { status: 400 },
@@ -82,9 +99,15 @@ export async function PATCH(request: Request, { params }: Params) {
     });
 
     if (!result.count) {
+      apiLog.warn("Retry conflict (queue already changed)", { id });
       return NextResponse.json({ error: "The queue has already changed." }, { status: 409 });
     }
     const updated = await prisma.download.findUniqueOrThrow({ where: { id } });
+    apiLog.ok("Re-queued download for retry", {
+      id,
+      title: download.title,
+      previousStatus: download.status,
+    });
     enqueueDownloads();
     return NextResponse.json({ download: serializeDownload(updated) });
   }
@@ -92,6 +115,10 @@ export async function PATCH(request: Request, { params }: Params) {
   if (body?.action === "rename") {
     const parsed = renameDownloadSchema.safeParse(body);
     if (!parsed.success) {
+      apiLog.warn("Rename validation failed", {
+        id,
+        issues: parsed.error.issues.map((i) => i.path.join(".") || i.message),
+      });
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
         { status: 400 },
@@ -99,6 +126,10 @@ export async function PATCH(request: Request, { params }: Params) {
     }
 
     if (download.status !== "COMPLETED" && download.status !== "FAILED") {
+      apiLog.warn("Rename rejected while download active", {
+        id,
+        status: download.status,
+      });
       return NextResponse.json(
         { error: "Wait for this download to finish before renaming it." },
         { status: 409 },
@@ -142,8 +173,17 @@ export async function PATCH(request: Request, { params }: Params) {
             renamedTo = candidatePath;
             nextFileName = candidateName;
             nextFilePath = candidatePath;
+            apiLog.info("Renamed file on disk", {
+              id,
+              from: path.basename(currentResolved),
+              to: candidateName,
+            });
           } catch (error) {
-            console.error("Failed renaming download file on disk:", error);
+            apiLog.error(
+              "Failed renaming download file on disk",
+              { id, from: path.basename(currentResolved), to: candidateName },
+              error,
+            );
             return NextResponse.json(
               { error: "Could not rename the file on server storage." },
               { status: 500 },
@@ -165,14 +205,21 @@ export async function PATCH(request: Request, { params }: Params) {
           filePath: nextFilePath,
         },
       });
+      apiLog.ok("Renamed download", {
+        id,
+        fromTitle: download.title,
+        toTitle: nextTitle,
+        fileName: nextFileName,
+      });
       return NextResponse.json({
         download: await downloadWithAvailability(updated),
       });
     } catch (error) {
       if (renamedFrom && renamedTo) {
         await fs.promises.rename(renamedTo, renamedFrom).catch(() => undefined);
+        apiLog.warn("Rolled back disk rename after DB failure", { id });
       }
-      console.error("Failed updating renamed download in DB:", error);
+      apiLog.error("Failed updating renamed download in DB", { id }, error);
       return NextResponse.json(
         { error: "Could not save the new title." },
         { status: 500 },
@@ -180,5 +227,6 @@ export async function PATCH(request: Request, { params }: Params) {
     }
   }
 
+  apiLog.warn("Unsupported PATCH action", { id, action: body?.action });
   return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
 }
